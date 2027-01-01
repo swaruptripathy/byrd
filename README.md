@@ -49,7 +49,7 @@ Most AI wearables lock you into proprietary hardware, subscriptions, and closed 
 | 📱 **Phone Setup via QR Code** | Never type on a tiny watch keyboard. Swipe down on Nori → scan the QR code with your phone to toggle apps, paste MCP links, or edit memories in real time. |
 | 🔌 **Muse-Style Connectors** | Built-in zero-key **Weather** & **Web Search**, 1-tap **macOS Calendar / Mail / Reminders / Notes**, plus **Remote HTTP/SSE** & **Local stdio MCP** servers. |
 | 🛡️ **1-Tap Approval on Watch** | Read actions run silently; sending emails, creating events, deleting memories, or running sensitive MCP tools vibrate the watch for explicit **Approve / Deny**. |
-| 🪶 **Built for Old Watches** | Pure Kotlin + Android Views (`minSdk 28`, 32-bit `armeabi-v7a` safe, no Google Play Services, no Compose bloat). Tested daily on OPPO Watch (`OW19W8`, 899 MB RAM). |
+| 🪶 **Built for Any Watch** | Pure Kotlin + Android Views (`minSdk 28`, 32-bit & 64-bit safe, zero Google Play Services, no Compose bloat) — runs smoothly even on older 1 GB RAM / Wear OS 2+ smartwatches. |
 
 ---
 
