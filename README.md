@@ -1,10 +1,24 @@
 <p align="center">
-  <img src="assets/byrd-logo.svg" alt="Byrd Logo" width="112" height="112" />
+  <img src="assets/byrd-logo.svg" alt="Byrd Logo" width="128" height="128" />
 </p>
 
 <h1 align="center">Byrd</h1>
 
-An open-source, self-hosted AI companion built for **any Android or Wear OS smartwatch (API 28+)** — worn on you or sitting on your desk — giving even older 1 GB RAM watches like the OPPO Watch (`OW19W8`) a second life as an always-ready personal AI agent.
+<p align="center">
+  <strong>Open-source, self-hosted AI companion for any Android or Wear OS smartwatch (API 28+)</strong><br/>
+  Worn on you or sitting on your desk — powered by Rust, SQLite FTS5 memory, native Speech-to-Speech, and MCP.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="Apache 2.0 License" /></a>
+  <img src="https://img.shields.io/badge/server-Rust-orange.svg" alt="Rust Server" />
+  <img src="https://img.shields.io/badge/watch-Kotlin%20API%2028%2B-38BDF8.svg" alt="Kotlin Watch API 28+" />
+  <img src="https://img.shields.io/badge/protocol-MCP%20%2B%20WebSocket-34D399.svg" alt="MCP + WebSocket" />
+</p>
+
+---
+
+Byrd gives **any Android or Wear OS smartwatch** — even older 1 GB RAM watches like the OPPO Watch (`OW19W8`) — a second life as an always-ready personal AI agent.
 
 Meet **Nori**, Byrd's flagship animated companion (with **Pip** and **Oona** planned next).
 
