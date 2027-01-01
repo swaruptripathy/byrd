@@ -272,10 +272,11 @@ pub async fn handle_realtime_socket(
                             .await;
                         let comp_id = active_companion_c.lock().await.clone();
                         let spec = companion_spec(&comp_id, &ctx_c.wake_words);
+                        let resolved_voice = ctx_c.tools.voice_for_companion(spec.id, &voice_c).await;
                         let voice_opt = if has_spoken_c.load(Ordering::Acquire) {
                             None
                         } else {
-                            Some(spec.voice_override.unwrap_or(voice_c.as_str()))
+                            Some(resolved_voice.as_str())
                         };
                         let refresh = build_session_update(
                             ctx_c.tools.specs().await,
@@ -323,10 +324,11 @@ pub async fn handle_realtime_socket(
                         }
                         let comp_id = active_companion_c.lock().await.clone();
                         let spec = companion_spec(&comp_id, &ctx_c.wake_words);
+                        let resolved_voice = ctx_c.tools.voice_for_companion(spec.id, &voice_c).await;
                         let voice_opt = if has_spoken_c.load(Ordering::Acquire) {
                             None
                         } else {
-                            Some(spec.voice_override.unwrap_or(voice_c.as_str()))
+                            Some(resolved_voice.as_str())
                         };
                         let refresh = build_session_update(
                             ctx_c.tools.specs().await,
@@ -391,11 +393,11 @@ pub async fn handle_realtime_socket(
                         session_created.store(true, Ordering::Release);
                         let comp_id = active_companion.lock().await.clone();
                         let spec = companion_spec(&comp_id, &ctx.wake_words);
-                        let v = spec.voice_override.unwrap_or(default_voice.as_str());
+                        let v = ctx.tools.voice_for_companion(spec.id, &default_voice).await;
                         debug!(companion = %spec.id, voice = %v, "openai realtime session created — sending session.update");
                         let upd = build_session_update(
                             ctx.tools.specs().await,
-                            Some(v),
+                            Some(v.as_str()),
                             spec.persona_line,
                             &ctx.memory.build_system_memory_prompt(),
                         );
@@ -964,10 +966,11 @@ pub async fn handle_realtime_socket(
                 Ok(ClientMessage::SetCompanion { companion }) => {
                     let spec = companion_spec(&companion, &ctx.wake_words);
                     *active_companion.lock().await = spec.id.to_string();
+                    let resolved_voice = ctx.tools.voice_for_companion(spec.id, &voice).await;
                     let voice_opt = if has_spoken.load(Ordering::Acquire) {
                         None
                     } else {
-                        Some(spec.voice_override.unwrap_or(voice.as_str()))
+                        Some(resolved_voice.as_str())
                     };
                     info!(companion = %spec.id, name = %spec.name, voice = ?voice_opt, "switched active Byrd companion");
                     if session_created.load(Ordering::Acquire) {
@@ -989,10 +992,11 @@ pub async fn handle_realtime_socket(
                     // integrations from the phone /setup web UI while the watch stayed connected.
                     let comp_id = active_companion.lock().await.clone();
                     let spec = companion_spec(&comp_id, &ctx.wake_words);
+                    let resolved_voice = ctx.tools.voice_for_companion(spec.id, &voice).await;
                     let voice_opt = if has_spoken.load(Ordering::Acquire) {
                         None
                     } else {
-                        Some(spec.voice_override.unwrap_or(voice.as_str()))
+                        Some(resolved_voice.as_str())
                     };
                     let refresh = build_session_update(
                         ctx.tools.specs().await,
@@ -1045,10 +1049,11 @@ pub async fn handle_realtime_socket(
                                 // Hot-refresh active OpenAI Realtime tools immediately!
                                 let comp_id = active_companion_c.lock().await.clone();
                                 let spec = companion_spec(&comp_id, &ctx_c.wake_words);
+                                let resolved_voice = ctx_c.tools.voice_for_companion(spec.id, &voice_c).await;
                                 let voice_opt = if has_spoken_c.load(Ordering::Acquire) {
                                     None
                                 } else {
-                                    Some(spec.voice_override.unwrap_or(voice_c.as_str()))
+                                    Some(resolved_voice.as_str())
                                 };
                                 let refresh = build_session_update(
                                     ctx_c.tools.specs().await,

@@ -45,6 +45,15 @@ const MAX_HISTORY_MESSAGES: usize = 16;
 const PCM_CHUNK_BYTES: usize = 4096;
 const FOLLOWUP_WINDOW_SECS: u64 = 7;
 
+pub const SUPPORTED_REALTIME_VOICES: &[&str] = &[
+    "ash", "verse", "echo", "cedar", "ballad", "shimmer", "coral", "sage", "marin", "alloy",
+];
+
+pub fn is_supported_voice(v: &str) -> bool {
+    let low = v.trim().to_lowercase();
+    SUPPORTED_REALTIME_VOICES.iter().any(|&s| s == low)
+}
+
 /// Metadata for a Byrd companion in the flock (Nori, Pip, Oona).
 pub struct CompanionSpec {
     pub id: &'static str,
@@ -59,7 +68,7 @@ pub fn companion_spec(id: &str, default_wake_words: &[String]) -> CompanionSpec 
         "pip" => CompanionSpec {
             id: "pip",
             name: "Pip",
-            voice_override: Some("coral"),
+            voice_override: Some("ash"),
             persona_line: "You are Pip, a bright, energetic, curious, fast-witted little blue-and-orange kingfisher companion inside Byrd, running live on the user's smartwatch.",
             wake_words: vec![
                 "hey pip", "hi pip", "ok pip", "okay pip", "yo pip", "hello pip",
@@ -916,7 +925,7 @@ mod tests {
         let pip = companion_spec("pip", &defaults);
         assert_eq!(pip.id, "pip");
         assert_eq!(pip.name, "Pip");
-        assert_eq!(pip.voice_override, Some("coral"));
+        assert_eq!(pip.voice_override, Some("ash"));
         assert_eq!(
             extract_wake_command("Hey Pip, what time is it?", &pip.wake_words),
             WakeMatch::Command("what time is it?".to_string())

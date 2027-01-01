@@ -47,6 +47,12 @@ pub struct PinBody {
     pinned: bool,
 }
 
+#[derive(Deserialize)]
+pub struct VoiceBody {
+    companion: String,
+    voice: String,
+}
+
 fn check_auth_raw(
     auth_token: &Option<String>,
     headers: &HeaderMap,
@@ -143,6 +149,30 @@ pub async fn api_delete_mcp(
     }
     match state.agent.tools.delete_mcp_server(&name).await {
         Ok(snapshot) => Json(snapshot).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn api_set_voice(
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+    State(state): State<WebState>,
+    Json(body): Json<VoiceBody>,
+) -> impl IntoResponse {
+    if let Err(resp) = check_auth_raw(&state.auth_token, &headers, query.token.as_deref()) {
+        return resp.into_response();
+    }
+    match state
+        .agent
+        .tools
+        .set_companion_voice(&body.companion, &body.voice)
+        .await
+    {
+        Ok(voices) => Json(json!({ "companion_voices": voices })).into_response(),
         Err(err) => (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": err.to_string() })),
@@ -426,7 +456,7 @@ const SETUP_HTML: &str = r##"<!doctype html>
     </div>
     <span class="pill" id="connPill">● LIVE SYNC</span>
   </header>
-  <p class="lead">Everything you change here syncs instantly to Nori on your watch.</p>
+  <p class="lead">Everything you change here syncs instantly to Nori &amp; Pip on your watch.</p>
 
   <div id="banner" class="banner"></div>
 
@@ -445,6 +475,51 @@ const SETUP_HTML: &str = r##"<!doctype html>
 
     <!-- TAB 1: CONNECTORS -->
     <div id="tabConn">
+      <div class="sec">🎙️ Flock Voices</div>
+      <div class="card">
+        <div class="grid2">
+          <div>
+            <label>Nori (Songbird)</label>
+            <select id="voiceNori" onchange="saveVoice('nori', this.value)" style="margin-bottom:4px">
+              <optgroup label="Female Voices">
+                <option value="shimmer">Shimmer · Warm</option>
+                <option value="coral">Coral · Bright</option>
+                <option value="sage">Sage · Calm</option>
+                <option value="marin">Marin · Natural</option>
+                <option value="alloy">Alloy · Neutral</option>
+              </optgroup>
+              <optgroup label="Male Voices">
+                <option value="ash">Ash · Crisp Male</option>
+                <option value="verse">Verse · Lively Male</option>
+                <option value="echo">Echo · Smooth Male</option>
+                <option value="cedar">Cedar · Deep Male</option>
+                <option value="ballad">Ballad · Warm Male</option>
+              </optgroup>
+            </select>
+          </div>
+          <div>
+            <label>Pip (Kingfisher)</label>
+            <select id="voicePip" onchange="saveVoice('pip', this.value)" style="margin-bottom:4px">
+              <optgroup label="Male Voices">
+                <option value="ash">Ash · Crisp Male</option>
+                <option value="verse">Verse · Lively Male</option>
+                <option value="echo">Echo · Smooth Male</option>
+                <option value="cedar">Cedar · Deep Male</option>
+                <option value="ballad">Ballad · Warm Male</option>
+              </optgroup>
+              <optgroup label="Female Voices">
+                <option value="shimmer">Shimmer · Warm</option>
+                <option value="coral">Coral · Bright</option>
+                <option value="sage">Sage · Calm</option>
+                <option value="marin">Marin · Natural</option>
+                <option value="alloy">Alloy · Neutral</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+        <div class="sub" style="margin-top:6px">Swipe left/right on your watch after changing a voice to hear it immediately.</div>
+      </div>
+
       <div class="sec">Instant · Zero Setup</div>
       <div id="builtinsList"></div>
 
@@ -717,6 +792,12 @@ function makeMcpCard(m) {
 }
 
 function render(data) {
+  const voices = data.companion_voices || {};
+  const vn = document.getElementById('voiceNori');
+  const vp = document.getElementById('voicePip');
+  if (vn && voices.nori) vn.value = voices.nori;
+  if (vp && voices.pip) vp.value = voices.pip;
+
   const bEl = document.getElementById('builtinsList');
   bEl.innerHTML = '';
   for (const item of (data.builtins || [])) bEl.appendChild(makeSimpleCard(item));
@@ -739,6 +820,20 @@ function render(data) {
     if (m.transport === 'http' || m.url) cloudEl.appendChild(makeMcpCard(m));
     else localEl.appendChild(makeMcpCard(m));
   }
+}
+
+async function saveVoice(companion, voice) {
+  try {
+    const r = await fetch('/api/voices', {
+      method: 'POST', headers: headers(), body: JSON.stringify({ companion, voice })
+    });
+    const data = await r.json();
+    if (!r.ok) showBanner(data.error || 'Could not update voice', 'err');
+    else {
+      const label = companion.charAt(0).toUpperCase() + companion.slice(1);
+      showBanner(`${label}'s voice saved (${voice}) — swipe watch to hear it right away!`, 'ok');
+    }
+  } catch (e) { showBanner('Request failed: ' + e.message, 'err'); }
 }
 
 async function toggle(id, enabled, inputEl) {

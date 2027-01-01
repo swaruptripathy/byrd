@@ -108,6 +108,7 @@ pub struct FullIntegrationsSnapshot {
     pub mac_apps: Vec<IntegrationItem>,
     pub mcp_servers: Vec<FullMcpIntegration>,
     pub is_macos: bool,
+    pub companion_voices: HashMap<String, String>,
 }
 
 struct LiveMcpEntry {
@@ -126,6 +127,7 @@ struct DynamicIntegrations {
     configs: Vec<McpServerConfig>,
     live: HashMap<String, LiveMcpEntry>,
     errors: HashMap<String, String>,
+    companion_voices: HashMap<String, String>,
     integrations_file: Option<String>,
 }
 
@@ -162,6 +164,7 @@ impl ToolRegistry {
         Self::new_with_builtins(
             configs,
             HashMap::new(),
+            HashMap::new(),
             integrations_file,
             memory,
             enable_demo_tools,
@@ -172,6 +175,7 @@ impl ToolRegistry {
     pub async fn new_with_builtins(
         configs: Vec<McpServerConfig>,
         builtin_overrides: HashMap<String, bool>,
+        companion_voices: HashMap<String, String>,
         integrations_file: Option<String>,
         memory: Arc<MemoryStore>,
         enable_demo_tools: bool,
@@ -225,6 +229,7 @@ impl ToolRegistry {
                 configs,
                 live,
                 errors,
+                companion_voices,
                 integrations_file,
             }),
             enable_demo_tools,
@@ -239,6 +244,51 @@ impl ToolRegistry {
 
     fn notify_changed(&self) {
         let _ = self.changes_tx.send(());
+    }
+
+    /// Resolves the active voice for a companion: user override from `/setup` -> companion default -> global default.
+    pub async fn voice_for_companion(&self, companion_id: &str, global_default: &str) -> String {
+        let key = companion_id.trim().to_lowercase();
+        let st = self.state.lock().await;
+        if let Some(custom) = st.companion_voices.get(&key) {
+            if super::is_supported_voice(custom) {
+                return custom.trim().to_lowercase();
+            }
+        }
+        drop(st);
+        let spec = super::companion_spec(&key, &[]);
+        spec.voice_override
+            .map(String::from)
+            .unwrap_or_else(|| global_default.to_string())
+    }
+
+    /// Updates a companion's voice preference persistently and notifies live sessions.
+    pub async fn set_companion_voice(
+        &self,
+        companion_id: &str,
+        voice: &str,
+    ) -> Result<HashMap<String, String>> {
+        let comp = match companion_id.trim().to_lowercase().as_str() {
+            "nori" => "nori",
+            "pip" => "pip",
+            "oona" => "oona",
+            other => return Err(anyhow!("Unknown companion '{other}'")),
+        };
+        let clean_voice = voice.trim().to_lowercase();
+        if !super::is_supported_voice(&clean_voice) {
+            return Err(anyhow!(
+                "Unsupported voice '{clean_voice}'. Supported: {}",
+                super::SUPPORTED_REALTIME_VOICES.join(", ")
+            ));
+        }
+        let result = {
+            let mut st = self.state.lock().await;
+            st.companion_voices.insert(comp.to_string(), clean_voice);
+            persist_integrations(&st);
+            resolved_voices_map(&st.companion_voices)
+        };
+        self.notify_changed();
+        Ok(result)
     }
 
     pub async fn list_integrations(&self) -> Vec<IntegrationItem> {
@@ -498,11 +548,14 @@ impl ToolRegistry {
             })
             .collect();
 
+        let companion_voices = resolved_voices_map(&st.companion_voices);
+
         FullIntegrationsSnapshot {
             builtins,
             mac_apps,
             mcp_servers,
             is_macos: mac_apps::is_supported(),
+            companion_voices,
         }
     }
 
@@ -1256,6 +1309,19 @@ impl ToolRegistry {
     }
 }
 
+fn resolved_voices_map(overrides: &HashMap<String, String>) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    for (id, fallback) in [("nori", "shimmer"), ("pip", "ash"), ("oona", "sage")] {
+        let v = overrides
+            .get(id)
+            .filter(|s| super::is_supported_voice(s))
+            .map(|s| s.trim().to_lowercase())
+            .unwrap_or_else(|| fallback.to_string());
+        m.insert(id.to_string(), v);
+    }
+    m
+}
+
 fn persist_integrations(st: &DynamicIntegrations) {
     let Some(path) = &st.integrations_file else {
         return;
@@ -1263,6 +1329,7 @@ fn persist_integrations(st: &DynamicIntegrations) {
     let payload = IntegrationsFile {
         builtins: st.builtins_map(),
         mcp_servers: st.configs.clone(),
+        companion_voices: st.companion_voices.clone(),
     };
     if let Ok(json) = serde_json::to_string_pretty(&payload) {
         if let Err(err) = std::fs::write(path, json) {
@@ -1357,6 +1424,19 @@ mod tests {
         let items = reg.set_integration("weather", false).await.unwrap();
         assert!(!items.iter().find(|i| i.id == "weather").unwrap().enabled);
         assert!(!reg.specs().await.iter().any(|t| t.name == "get_weather"));
+    }
+
+    #[tokio::test]
+    async fn companion_voice_defaults_and_custom_overrides_work() {
+        let reg = ToolRegistry::new(vec![], None, false).await;
+        assert_eq!(reg.voice_for_companion("nori", "shimmer").await, "shimmer");
+        assert_eq!(reg.voice_for_companion("pip", "shimmer").await, "ash");
+
+        let updated = reg.set_companion_voice("pip", "verse").await.unwrap();
+        assert_eq!(updated.get("pip").map(String::as_str), Some("verse"));
+        assert_eq!(reg.voice_for_companion("pip", "shimmer").await, "verse");
+
+        assert!(reg.set_companion_voice("pip", "not_a_real_voice").await.is_err());
     }
 
     #[tokio::test]

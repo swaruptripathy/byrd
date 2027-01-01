@@ -66,6 +66,8 @@ pub struct IntegrationsFile {
     pub builtins: HashMap<String, bool>,
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
+    #[serde(default)]
+    pub companion_voices: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +100,7 @@ pub struct Config {
     pub memory_db_file: String,
     pub builtin_overrides: HashMap<String, bool>,
     pub mcp_servers: Vec<McpServerConfig>,
+    pub companion_voices: HashMap<String, String>,
 }
 
 impl Config {
@@ -156,7 +159,7 @@ impl Config {
         let tts_model = env::var("TTS_MODEL").unwrap_or_else(|_| "tts-1".to_string());
         let tts_voice = non_empty_env("VOICE")
             .or_else(|| non_empty_env("TTS_VOICE"))
-            .unwrap_or_else(|| "alloy".to_string());
+            .unwrap_or_else(|| "shimmer".to_string());
         let tts_sample_rate = env::var("TTS_SAMPLE_RATE")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -192,6 +195,7 @@ impl Config {
 
         let mut builtin_overrides: HashMap<String, bool> = HashMap::new();
         let mut mcp_servers: Vec<McpServerConfig> = Vec::new();
+        let mut companion_voices: HashMap<String, String> = HashMap::new();
 
         // 1. Load multi-app integrations.json (or fall back to integrations.example.json so the
         //    watch Settings sheet displays ready-to-toggle presets out of the box).
@@ -213,6 +217,7 @@ impl Config {
                 .with_context(|| format!("Invalid JSON in {path}"))?;
             builtin_overrides = parsed.builtins;
             mcp_servers.extend(parsed.mcp_servers);
+            companion_voices = parsed.companion_voices;
         }
 
         // 2. Also merge optional MCP_SERVERS_JSON from .env (convenient for Docker/CI)
@@ -246,6 +251,7 @@ impl Config {
             memory_db_file,
             builtin_overrides,
             mcp_servers,
+            companion_voices,
         })
     }
 }

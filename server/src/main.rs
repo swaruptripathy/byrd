@@ -104,6 +104,7 @@ async fn main() -> Result<()> {
         ToolRegistry::new_with_builtins(
             cfg.mcp_servers.clone(),
             cfg.builtin_overrides.clone(),
+            cfg.companion_voices.clone(),
             Some(cfg.integrations_file.clone()),
             memory.clone(),
             is_mock,
@@ -142,6 +143,7 @@ async fn main() -> Result<()> {
             post(web::api_toggle_integration),
         )
         .route("/api/integrations/:name", delete(web::api_delete_mcp))
+        .route("/api/voices", post(web::api_set_voice))
         .route("/api/memory", get(web::api_get_memory))
         .route("/api/memory/profile", post(web::api_update_profile))
         .route("/api/memory/item", post(web::api_add_memory))
