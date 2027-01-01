@@ -134,6 +134,7 @@ async fn main() -> Result<()> {
     let web_routes = Router::new()
         .route("/", get(web::setup_page))
         .route("/setup", get(web::setup_page))
+        .route("/logo.svg", get(web::logo_svg))
         .route("/api/integrations", get(web::api_list_integrations))
         .route("/api/integrations/upsert", post(web::api_upsert_mcp))
         .route(

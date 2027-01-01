@@ -1,4 +1,8 @@
-# Byrd
+<p align="center">
+  <img src="assets/byrd-logo.svg" alt="Byrd Logo" width="112" height="112" />
+</p>
+
+<h1 align="center">Byrd</h1>
 
 An open-source, self-hosted AI companion built for **any Android or Wear OS smartwatch (API 28+)** — worn on you or sitting on your desk — giving even older 1 GB RAM watches like the OPPO Watch (`OW19W8`) a second life as an always-ready personal AI agent.
 

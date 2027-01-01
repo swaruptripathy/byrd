@@ -75,6 +75,13 @@ pub async fn setup_page() -> impl IntoResponse {
     Html(SETUP_HTML)
 }
 
+pub async fn logo_svg() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")],
+        include_str!("../../assets/byrd-logo.svg"),
+    )
+}
+
 pub async fn api_list_integrations(
     headers: HeaderMap,
     Query(query): Query<TokenQuery>,
@@ -339,6 +346,7 @@ const SETUP_HTML: &str = r##"<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<link rel="icon" type="image/svg+xml" href="/logo.svg" />
 <title>Byrd — Companion Hub</title>
 <style>
   :root {
@@ -354,6 +362,8 @@ const SETUP_HTML: &str = r##"<!doctype html>
   }
   .wrap { max-width: 560px; margin: 0 auto; padding: 20px 16px 72px; }
   header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand img { width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--border); }
   h1 { margin: 0; font-size: 21px; letter-spacing: 0.16em; font-weight: 800; }
   .lead { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
   .pill { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #0b1628; border: 1px solid var(--border); color: var(--ok); }
@@ -410,7 +420,10 @@ const SETUP_HTML: &str = r##"<!doctype html>
 <body>
 <div class="wrap">
   <header>
-    <h1>BYRD</h1>
+    <div class="brand">
+      <img src="/logo.svg" alt="Byrd" />
+      <h1>BYRD</h1>
+    </div>
     <span class="pill" id="connPill">● LIVE SYNC</span>
   </header>
   <p class="lead">Everything you change here syncs instantly to Nori on your watch.</p>
