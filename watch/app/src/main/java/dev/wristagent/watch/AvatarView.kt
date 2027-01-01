@@ -34,9 +34,36 @@ class AvatarView @JvmOverloads constructor(
         private const val VERTS_COUNT = (MESH_W + 1) * (MESH_H + 1)
     }
 
-    enum class Bird(val id: String, val displayName: String, val wakeLabel: String) {
-        NORI("nori", "Nori", "Hey Nori"),
-        PIP("pip", "Pip", "Hey Pip");
+    enum class Bird(
+        val id: String,
+        val displayName: String,
+        val wakeLabel: String,
+        val cropScale: Float,
+        val centerXRatio: Float,
+        val topOffsetRatio: Float,
+        val neckU: Float,
+        val neckV: Float
+    ) {
+        NORI(
+            id = "nori",
+            displayName = "Nori",
+            wakeLabel = "Hey Nori",
+            cropScale = 1.54f,
+            centerXRatio = 0.485f,
+            topOffsetRatio = -0.0847f,
+            neckU = 0.49f,
+            neckV = 0.58f
+        ),
+        PIP(
+            id = "pip",
+            displayName = "Pip",
+            wakeLabel = "Hey Pip",
+            cropScale = 1.12f,
+            centerXRatio = 0.50f,
+            topOffsetRatio = 0.065f,
+            neckU = 0.51f,
+            neckV = 0.53f
+        );
 
         companion object {
             fun fromId(id: String?): Bird =
@@ -264,9 +291,9 @@ class AvatarView @JvmOverloads constructor(
         val cosH = cos(totalHeadRad.toDouble()).toFloat()
         val sinH = sin(totalHeadRad.toDouble()).toFloat()
 
-        // Neck pivot in normalized bitmap coordinates (just below Nori's beak & cheeks)
-        val neckU = 0.49f
-        val neckV = 0.58f
+        // Neck pivot in normalized bitmap coordinates (just below beak & cheeks)
+        val neckU = activeCompanion.neckU
+        val neckV = activeCompanion.neckV
 
         var idx = 0
         for (row in 0..MESH_H) {
@@ -317,10 +344,11 @@ class AvatarView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // Full-bleed half-body hero crop: crest near top curved glass, eyes centered, chest fills bottom
-        val size = min(w, h) * 1.54f
-        val left = w * 0.485f - size * 0.5f
-        val top = -size * 0.055f
+        // Full-bleed half-body hero crop tailored per companion so head size & eye line match cleanly
+        val minDim = min(w, h)
+        val size = minDim * activeCompanion.cropScale
+        val left = w * activeCompanion.centerXRatio - size * 0.5f
+        val top = minDim * activeCompanion.topOffsetRatio
 
         updateAnatomicalMesh(left, top, size)
 
