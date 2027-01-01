@@ -12,7 +12,7 @@ use futures_util::{SinkExt, StreamExt};
 use rustls_pki_types::ServerName;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
@@ -353,6 +353,9 @@ pub async fn handle_realtime_socket(
     let sleep_stage = Arc::new(AtomicU8::new(0));
     // Only open a short follow-up window when the user said ONLY "Hey Nori" (awaiting their 1 question).
     let expect_followup_after_audio = Arc::new(AtomicU8::new(0));
+    // Tracks in-flight tool/MCP calls so response.done for the function-call turn never resets
+    // the watch back to Idle while the tool is still running or awaiting its spoken follow-up.
+    let active_tool_calls = Arc::new(AtomicUsize::new(0));
 
     // Spawn upstream OpenAI Realtime reader -> forwards audio deltas & handles tool calls in real time
     let oa_reader = {
@@ -365,6 +368,7 @@ pub async fn handle_realtime_socket(
         let active_generation = active_generation.clone();
         let sleep_stage = sleep_stage.clone();
         let expect_followup_after_audio = expect_followup_after_audio.clone();
+        let active_tool_calls = active_tool_calls.clone();
         let recent_oa_items = recent_oa_items.clone();
         let active_companion = active_companion.clone();
         let has_spoken = has_spoken.clone();
@@ -405,6 +409,21 @@ pub async fn handle_realtime_socket(
                     }
                     "session.updated" => {
                         debug!("openai realtime session updated and ready");
+                    }
+                    "response.output_item.added" => {
+                        if ev["item"]["type"].as_str() == Some("function_call") {
+                            let tool_name = ev["item"]["name"].as_str().unwrap_or("");
+                            if !tool_name.is_empty() && tool_name != "go_to_sleep" {
+                                let label = crate::protocol::friendly_tool_label(tool_name);
+                                info!(tool = %tool_name, label = %label, "realtime tool call starting");
+                                let _ = out_tx
+                                    .send(OutboundFrame::Json(ServerMessage::State {
+                                        state: AgentState::Working,
+                                        label,
+                                    }))
+                                    .await;
+                            }
+                        }
                     }
                     "conversation.item.created"
                     | "conversation.item.added"
@@ -610,27 +629,33 @@ pub async fn handle_realtime_socket(
                         let tool_name = ev["name"].as_str().unwrap_or("").to_string();
                         let args_str = ev["arguments"].as_str().unwrap_or("{}");
                         let args: Value = serde_json::from_str(args_str).unwrap_or(Value::Null);
+                        let is_sleep_tool = tool_name == "go_to_sleep";
+
+                        if is_sleep_tool {
+                            sleep_stage.store(1, Ordering::Release);
+                        } else {
+                            let label = crate::protocol::friendly_tool_label(&tool_name);
+                            let _ = out_tx
+                                .send(OutboundFrame::Json(ServerMessage::State {
+                                    state: AgentState::Working,
+                                    label,
+                                }))
+                                .await;
+                        }
+
+                        // Increment synchronously BEFORE spawning so the immediately-following
+                        // `response.done` for this function-call turn keeps the watch in Working.
+                        active_tool_calls.fetch_add(1, Ordering::AcqRel);
 
                         let ctx_c = ctx.clone();
                         let approvals_c = approvals.clone();
                         let out_tx_c = out_tx.clone();
                         let oa_tx_c = oa_tx.clone();
                         let sleep_stage_c = sleep_stage.clone();
+                        let active_tool_calls_c = active_tool_calls.clone();
 
                         tokio::spawn(async move {
-                            let is_sleep_tool = tool_name == "go_to_sleep";
-                            if is_sleep_tool {
-                                sleep_stage_c.store(1, Ordering::Release);
-                            }
                             let risk = ctx_c.tools.risk_for(&tool_name).await;
-                            if !is_sleep_tool {
-                                let _ = out_tx_c
-                                    .send(OutboundFrame::Json(ServerMessage::State {
-                                        state: AgentState::Working,
-                                        label: crate::protocol::friendly_tool_label(&tool_name),
-                                    }))
-                                    .await;
-                            }
 
                             let output = if risk != RiskLevel::ReadOnly {
                                 let approval_id =
@@ -701,9 +726,19 @@ pub async fn handle_realtime_socket(
                             let _ = oa_tx_c
                                 .send(json!({ "type": "response.create" }).to_string())
                                 .await;
+                            active_tool_calls_c.fetch_sub(1, Ordering::AcqRel);
                         });
                     }
                     "response.done" => {
+                        let response_has_tool_call = ev["response"]["output"]
+                            .as_array()
+                            .map(|arr| {
+                                arr.iter()
+                                    .any(|item| item["type"].as_str() == Some("function_call"))
+                            })
+                            .unwrap_or(false);
+                        let tool_in_flight = response_has_tool_call
+                            || active_tool_calls.load(Ordering::Acquire) > 0;
                         let sleeping = sleep_stage.load(Ordering::Acquire) >= 2;
                         let wants_followup =
                             !sleeping && expect_followup_after_audio.swap(0, Ordering::AcqRel) == 1;
@@ -739,7 +774,7 @@ pub async fn handle_realtime_socket(
                             let _ = out_tx
                                 .send(OutboundFrame::Json(ServerMessage::Sleep))
                                 .await;
-                        } else if sleep_stage.load(Ordering::Acquire) == 0 {
+                        } else if sleep_stage.load(Ordering::Acquire) == 0 && !tool_in_flight {
                             if wants_followup {
                                 let _ = out_tx
                                     .send(OutboundFrame::Json(ServerMessage::State {
