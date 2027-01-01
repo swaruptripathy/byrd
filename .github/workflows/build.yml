@@ -1,0 +1,46 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  server:
+    name: Rust Agent Server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - run: cargo check --all-targets
+      - run: cargo test
+      - run: cargo build --release
+
+  watch:
+    name: Android / Wear OS Watch APK (API 28+)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: watch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Build Debug APK & Lint
+        run: gradle assembleDebug lintDebug
+      - name: Upload Watch APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: byrd-watch-debug-apk
+          path: watch/app/build/outputs/apk/debug/app-debug.apk

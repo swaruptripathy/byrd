@@ -1,0 +1,2 @@
+-dontwarn okio.**
+-dontwarn okhttp3.**

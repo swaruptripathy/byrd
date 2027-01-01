@@ -1,0 +1,38 @@
+{
+  "mcp_servers": [
+    {
+      "name": "gmail",
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp"],
+      "env": {},
+      "risk": "auto"
+    },
+    {
+      "name": "google_calendar",
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "@cocal/google-calendar-mcp"],
+      "env": {
+        "GOOGLE_OAUTH_CREDENTIALS": "/path/to/gcp-oauth.keys.json"
+      },
+      "risk": "auto"
+    },
+    {
+      "name": "filesystem",
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/yourname/Documents"],
+      "env": {},
+      "risk": "auto"
+    },
+    {
+      "name": "playwright",
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest", "--headless"],
+      "env": {},
+      "risk": "medium"
+    }
+  ]
+}

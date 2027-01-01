@@ -1,0 +1,16 @@
+# Rust
+/server/target/
+server/.env
+server/integrations.json
+server/byrd_memory.db*
+
+# Android / Gradle
+/watch/.gradle/
+/watch/build/
+/watch/app/build/
+/watch/local.properties
+*.iml
+.idea/
+
+# macOS
+.DS_Store
