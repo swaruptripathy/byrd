@@ -33,13 +33,14 @@
 Most AI wearables lock you into proprietary hardware, subscriptions, and closed clouds. **Byrd** breathes new life into smartwatches you already own — even older **1 GB RAM / Wear OS 2 (Android 9)** watches — with **zero Google Play Services**, a **~12 MB RAM Rust server**, and living animated companions you can switch between with a swipe.
 
 <p align="center">
-  <img src="watch/app/src/main/res/drawable-nodpi/nori_idle.jpg" alt="Nori — Cyan Songbird" width="170" />
-  &nbsp;&nbsp;&nbsp;
-  <img src="watch/app/src/main/res/drawable-nodpi/pip_speaking.jpg" alt="Pip — Cobalt Kingfisher" width="170" />
+  <img src="assets/watch-nori.png" alt="Nori running on a smartwatch" width="235" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="assets/watch-pip.png" alt="Pip running on a smartwatch" width="235" />
 </p>
 
 <p align="center">
-  <strong>Nori</strong> — Calm, warm songbird (<code>"Hey Nori"</code>) &nbsp;·&nbsp; <strong>Pip</strong> — Energetic, upbeat kingfisher (<code>"Hey Pip"</code>)
+  <strong>Nori</strong> — Calm, warm songbird (<code>"Hey Nori"</code>) &nbsp;·&nbsp; <strong>Pip</strong> — Energetic, upbeat kingfisher (<code>"Hey Pip"</code>)<br/>
+  <sub>Swipe left or right on your watch anytime to switch companions, voices, and personalities.</sub>
 </p>
 
 ### Why Byrd?
@@ -220,4 +221,4 @@ byrd/
 
 - **Security:** Always set `AUTH_TOKEN` before running on a LAN or connecting real accounts. Never commit `.env`, `integrations.json`, or `byrd_memory.db`. See [SECURITY.md](SECURITY.md).
 - **Code License:** [Apache License 2.0](LICENSE) — free for personal, open-source, and commercial use.
-- **Brand & Artwork Notice:** The **Byrd** and **Nori** names, tactile pixel logo, and original 3D character artwork are reserved for the official Byrd project. If you fork Byrd, please use your own project name and artwork.
+- **Brand & Artwork Notice:** The **Byrd**, **Nori**, and **Pip** names, tactile pixel logo, and original 3D character artwork are reserved for the official Byrd project. If you fork Byrd, please use your own project name and artwork.
