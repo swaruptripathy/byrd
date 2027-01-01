@@ -623,12 +623,14 @@ pub async fn handle_realtime_socket(
                                 sleep_stage_c.store(1, Ordering::Release);
                             }
                             let risk = ctx_c.tools.risk_for(&tool_name).await;
-                            let _ = out_tx_c
-                                .send(OutboundFrame::Json(ServerMessage::State {
-                                    state: AgentState::Working,
-                                    label: format!("Running {tool_name}..."),
-                                }))
-                                .await;
+                            if !is_sleep_tool {
+                                let _ = out_tx_c
+                                    .send(OutboundFrame::Json(ServerMessage::State {
+                                        state: AgentState::Working,
+                                        label: crate::protocol::friendly_tool_label(&tool_name),
+                                    }))
+                                    .await;
+                            }
 
                             let output = if risk != RiskLevel::ReadOnly {
                                 let approval_id =

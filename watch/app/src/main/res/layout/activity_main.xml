@@ -5,11 +5,18 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <!-- Full-Bleed Edge-to-Edge AMOLED Companion (Nori) -->
+    <!-- Full-Bleed Edge-to-Edge AMOLED Companion (Nori / Pip) -->
     <dev.wristagent.watch.AvatarView
         android:id="@+id/avatarView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
+
+    <!-- Hardware-decoded Action Video Overlay (only active during MCP/tool calls & weather hologram) -->
+    <dev.wristagent.watch.CompanionVideoView
+        android:id="@+id/companionVideoView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
     <!-- Subtle Circular Offline Dot (only visible when disconnected; tap for Settings) -->
     <View
@@ -19,6 +26,28 @@
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="10dp"
         android:background="@drawable/bg_dot_offline"
+        android:visibility="gone" />
+
+    <!-- Subtle Live Tool Status Pill (only visible while an active MCP/tool call is running) -->
+    <TextView
+        android:id="@+id/workingPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="10dp"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:background="@drawable/bg_pill"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:gravity="center"
+        android:textColor="#67EBF1"
+        android:textSize="10.5sp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end"
         android:visibility="gone" />
 
     <!-- Auto-hiding transient pill (only shown briefly on errors, offline, or notices) -->

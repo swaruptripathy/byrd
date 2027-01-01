@@ -83,7 +83,9 @@ class MainActivity : Activity(), AgentClient.Listener {
     }
 
     private lateinit var avatarView: AvatarView
+    private lateinit var companionVideoView: CompanionVideoView
     private lateinit var offlineDot: View
+    private lateinit var workingPill: TextView
     private lateinit var toastPill: TextView
 
     // Custom pure-AMOLED Settings sheet
@@ -135,6 +137,8 @@ class MainActivity : Activity(), AgentClient.Listener {
     private var pendingPowerMode: PowerMode = PowerMode.AUTO
     private var pendingApprovalId: String? = null
     private var cachedIntegrations: List<IntegrationStatus> = emptyList()
+    private var lastWorkingWasWeather: Boolean = false
+    private var weatherHologramPlaying: Boolean = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -196,7 +200,9 @@ class MainActivity : Activity(), AgentClient.Listener {
         setContentView(R.layout.activity_main)
 
         avatarView = findViewById(R.id.avatarView)
+        companionVideoView = findViewById(R.id.companionVideoView)
         offlineDot = findViewById(R.id.offlineDot)
+        workingPill = findViewById(R.id.workingPill)
         toastPill = findViewById(R.id.toastPill)
 
         settingsOverlay = findViewById(R.id.settingsOverlay)
@@ -352,6 +358,8 @@ class MainActivity : Activity(), AgentClient.Listener {
             batteryReceiverRegistered = false
         }
         isFollowupActive = false
+        lastWorkingWasWeather = false
+        stopCompanionActionVideo()
         stopManualListening(sendEnd = false)
         audioEngine.stopHandsFreeMonitor()
         audioEngine.stopPlayback()
@@ -367,6 +375,7 @@ class MainActivity : Activity(), AgentClient.Listener {
 
     private fun openSettingsSheet() {
         isSettingsOpen = true
+        stopCompanionActionVideo()
         markRealActivity()
         audioEngine.stopHandsFreeMonitor()
         stopManualListening(sendEnd = false)
@@ -561,6 +570,30 @@ class MainActivity : Activity(), AgentClient.Listener {
         avatarView.setState(vs)
     }
 
+    private fun startWorkingVisual(label: String) {
+        val isWeather = label.contains("weather", ignoreCase = true) ||
+            label.contains("forecast", ignoreCase = true) ||
+            label.contains("rain", ignoreCase = true)
+        lastWorkingWasWeather = isWeather
+        weatherHologramPlaying = false
+        val clean = label.trim()
+        if (clean.isNotEmpty()) {
+            workingPill.text = clean
+            workingPill.visibility = View.VISIBLE
+        } else {
+            workingPill.visibility = View.GONE
+        }
+        if (savedCompanion() == AvatarView.Bird.NORI) {
+            companionVideoView.playLoop(R.raw.nori_working)
+        }
+    }
+
+    private fun stopCompanionActionVideo() {
+        weatherHologramPlaying = false
+        workingPill.visibility = View.GONE
+        companionVideoView.stopAndRelease()
+    }
+
     private fun setScreenBrightness(level: Float) {
         val lp = window.attributes
         if (lp.screenBrightness != level) {
@@ -602,6 +635,8 @@ class MainActivity : Activity(), AgentClient.Listener {
         mainHandler.removeCallbacks(endFollowupRunnable)
 
         // Explicitly release every power-hungry resource instead of waiting for Android screen timeout
+        lastWorkingWasWeather = false
+        stopCompanionActionVideo()
         stopManualListening(sendEnd = false)
         audioEngine.stopHandsFreeMonitor()
         audioEngine.stopPlayback()
@@ -787,6 +822,8 @@ class MainActivity : Activity(), AgentClient.Listener {
         mainHandler.removeCallbacks(resumeHandsFreeRunnable)
         mainHandler.removeCallbacks(endFollowupRunnable)
         isFollowupActive = false
+        lastWorkingWasWeather = false
+        stopCompanionActionVideo()
         stopManualListening(sendEnd = false)
         audioEngine.stopPlayback()
         avatarView.setVoiceLevel(0f)
@@ -805,6 +842,8 @@ class MainActivity : Activity(), AgentClient.Listener {
         mainHandler.removeCallbacks(resumeHandsFreeRunnable)
         mainHandler.removeCallbacks(endFollowupRunnable)
         isFollowupActive = false
+        lastWorkingWasWeather = false
+        stopCompanionActionVideo()
         audioEngine.stopPlayback()
 
         val turnId = "t_${System.currentTimeMillis()}"
@@ -866,7 +905,13 @@ class MainActivity : Activity(), AgentClient.Listener {
         approvalOverlay.visibility = View.GONE
         client.sendText(Protocol.approvalDecision(id, approved))
         vibrateShort()
-        setCompanionVisualState(VisualState.WORKING)
+        if (approved) {
+            setCompanionVisualState(VisualState.WORKING)
+            startWorkingVisual("Working…")
+        } else {
+            stopCompanionActionVideo()
+            setCompanionVisualState(VisualState.THINKING)
+        }
         markRealActivity()
     }
 
@@ -916,6 +961,8 @@ class MainActivity : Activity(), AgentClient.Listener {
 
         vibrateShort()
         markRealActivity()
+        lastWorkingWasWeather = false
+        stopCompanionActionVideo()
         avatarView.setCompanion(next)
         showBriefPill("${next.displayName} · Say \"${next.wakeLabel}\"")
 
@@ -962,6 +1009,8 @@ class MainActivity : Activity(), AgentClient.Listener {
             isConnected = false
             isFollowupActive = false
             pendingTalkAfterWake = false
+            lastWorkingWasWeather = false
+            stopCompanionActionVideo()
             mainHandler.removeCallbacks(resumeHandsFreeRunnable)
             mainHandler.removeCallbacks(endFollowupRunnable)
             if (isSettingsOpen) updateSettingsBadge()
@@ -988,6 +1037,8 @@ class MainActivity : Activity(), AgentClient.Listener {
         mainHandler.post {
             if (!isManualListening && pendingApprovalId == null) {
                 if (state == VisualState.IDLE) {
+                    lastWorkingWasWeather = false
+                    stopCompanionActionVideo()
                     if (!isFollowupActive) {
                         setCompanionVisualState(VisualState.IDLE)
                     }
@@ -1000,8 +1051,36 @@ class MainActivity : Activity(), AgentClient.Listener {
                 } else {
                     setCompanionVisualState(state)
                     markRealActivity()
-                    if (state == VisualState.THINKING || state == VisualState.WORKING || state == VisualState.SPEAKING) {
-                        audioEngine.setHandsFreePaused(true)
+                    when (state) {
+                        VisualState.WORKING -> {
+                            startWorkingVisual(label)
+                            audioEngine.setHandsFreePaused(true)
+                        }
+                        VisualState.SPEAKING -> {
+                            workingPill.visibility = View.GONE
+                            if (lastWorkingWasWeather && savedCompanion() == AvatarView.Bird.NORI) {
+                                lastWorkingWasWeather = false
+                                weatherHologramPlaying = true
+                                companionVideoView.playSegmentLoop(
+                                    resId = R.raw.nori_weather_hologram,
+                                    startMs = 1_050,
+                                    loopStartMs = 3_350,
+                                    loopEndMs = 4_900
+                                )
+                            } else {
+                                stopCompanionActionVideo()
+                            }
+                            audioEngine.setHandsFreePaused(true)
+                        }
+                        VisualState.THINKING -> {
+                            stopCompanionActionVideo()
+                            audioEngine.setHandsFreePaused(true)
+                        }
+                        VisualState.LISTENING -> {
+                            lastWorkingWasWeather = false
+                            stopCompanionActionVideo()
+                        }
+                        else -> {}
                     }
                 }
             }
@@ -1010,6 +1089,8 @@ class MainActivity : Activity(), AgentClient.Listener {
 
     override fun onWakeAck() {
         mainHandler.post {
+            lastWorkingWasWeather = false
+            stopCompanionActionVideo()
             vibrateShort()
             audioEngine.playWakeChime()
             setCompanionVisualState(VisualState.LISTENING)
@@ -1020,6 +1101,8 @@ class MainActivity : Activity(), AgentClient.Listener {
     override fun onSleep() {
         mainHandler.post {
             isFollowupActive = false
+            lastWorkingWasWeather = false
+            stopCompanionActionVideo()
             mainHandler.removeCallbacks(resumeHandsFreeRunnable)
             mainHandler.removeCallbacks(endFollowupRunnable)
             audioEngine.setHandsFreePaused(true)
@@ -1072,6 +1155,7 @@ class MainActivity : Activity(), AgentClient.Listener {
     override fun onTtsEnd(expectFollowup: Boolean) {
         mainHandler.post {
             avatarView.setVoiceLevel(0f)
+            stopCompanionActionVideo()
             if (expectFollowup && shouldRunHandsFreeMic()) {
                 isFollowupActive = true
                 mainHandler.removeCallbacks(endFollowupRunnable)
@@ -1103,6 +1187,7 @@ class MainActivity : Activity(), AgentClient.Listener {
     override fun onApprovalRequest(prompt: ApprovalPrompt) {
         mainHandler.post {
             audioEngine.setHandsFreePaused(true)
+            stopCompanionActionVideo()
             pendingApprovalId = prompt.approvalId
             approvalTitle.text = prompt.title
             approvalSummary.text = prompt.summary

@@ -510,18 +510,21 @@ async fn run_turn_inner(
 
                     let args: Value =
                         serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
-                    if call.function.name == "go_to_sleep" {
+                    let is_sleep_tool = call.function.name == "go_to_sleep";
+                    if is_sleep_tool {
                         should_sleep = true;
                     }
                     let risk = ctx.tools.risk_for(&call.function.name).await;
                     let task_id = format!("tsk_{}", &Uuid::new_v4().simple().to_string()[..8]);
 
-                    let _ = out_tx
-                        .send(OutboundFrame::Json(ServerMessage::State {
-                            state: AgentState::Working,
-                            label: format!("Running {}...", call.function.name),
-                        }))
-                        .await;
+                    if !is_sleep_tool {
+                        let _ = out_tx
+                            .send(OutboundFrame::Json(ServerMessage::State {
+                                state: AgentState::Working,
+                                label: crate::protocol::friendly_tool_label(&call.function.name),
+                            }))
+                            .await;
+                    }
 
                     let _ = out_tx
                         .send(OutboundFrame::Json(ServerMessage::TaskUpdate {

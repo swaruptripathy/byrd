@@ -23,7 +23,7 @@ import kotlin.random.Random
  * Uses an anatomical 8x8 `canvas.drawBitmapMesh` rig (zero per-frame allocations, zero extra RAM)
  * so Nori's crest feathers flutter independently, her head cocks curiously around her neck pivot,
  * her fluffy chest breathes organically, and she does occasional parrot wing/crest ruffles —
- * on top of 6 pixel-locked Pixar 3D expression frames and live TTS beak lip-sync.
+ * on top of 6 pixel-locked stylized 3D expression frames and live TTS beak lip-sync.
  */
 class AvatarView @JvmOverloads constructor(
     context: Context,
