@@ -72,7 +72,7 @@ class AvatarView @JvmOverloads constructor(
     }
 
     private enum class Frame {
-        IDLE, BLINK, LISTENING, THINKING, SPEAKING, ALERT
+        IDLE, BLINK, LISTENING, THINKING, SPEAK_MID, SPEAKING, ALERT
     }
 
     private var activeCompanion: Bird = Bird.NORI
@@ -107,6 +107,7 @@ class AvatarView @JvmOverloads constructor(
             Frame.BLINK to decodeClean(R.drawable.pip_blink),
             Frame.LISTENING to decodeClean(R.drawable.pip_listening),
             Frame.THINKING to decodeClean(R.drawable.pip_thinking),
+            Frame.SPEAK_MID to decodeClean(R.drawable.pip_speaking_mid),
             Frame.SPEAKING to decodeClean(R.drawable.pip_speaking),
             Frame.ALERT to decodeClean(R.drawable.pip_alert)
         )
@@ -365,11 +366,23 @@ class AvatarView @JvmOverloads constructor(
             }
             state == VisualState.SPEAKING -> {
                 basePaint.alpha = masterAlpha
-                drawMeshFrame(canvas, Frame.IDLE, basePaint)
-                val beakOpen = (voiceLevel * 2.0f).coerceIn(0f, 1f)
-                if (beakOpen > 0.04f) {
-                    overlayPaint.alpha = (beakOpen * masterAlpha).toInt()
-                    drawMeshFrame(canvas, Frame.SPEAKING, overlayPaint)
+                if (bitmaps.containsKey(Frame.SPEAK_MID)) {
+                    // Crisp opaque 3-viseme lip-sync (closed -> half-open -> wide-open) with zero ghosting
+                    val syllable = 0.72f + 0.28f * sin((phase * 2.8).toDouble()).toFloat()
+                    val mouthEnergy = (voiceLevel * 1.45f * syllable).coerceIn(0f, 1f)
+                    val mouthFrame = when {
+                        mouthEnergy < 0.14f -> Frame.IDLE
+                        mouthEnergy < 0.56f -> Frame.SPEAK_MID
+                        else -> Frame.SPEAKING
+                    }
+                    drawMeshFrame(canvas, mouthFrame, basePaint)
+                } else {
+                    drawMeshFrame(canvas, Frame.IDLE, basePaint)
+                    val beakOpen = (voiceLevel * 2.0f).coerceIn(0f, 1f)
+                    if (beakOpen > 0.04f) {
+                        overlayPaint.alpha = (beakOpen * masterAlpha).toInt()
+                        drawMeshFrame(canvas, Frame.SPEAKING, overlayPaint)
+                    }
                 }
             }
             blendProgress < 1f -> {
