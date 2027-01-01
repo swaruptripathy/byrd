@@ -58,9 +58,9 @@ class AvatarView @JvmOverloads constructor(
             id = "pip",
             displayName = "Pip",
             wakeLabel = "Hey Pip",
-            cropScale = 1.12f,
-            centerXRatio = 0.50f,
-            topOffsetRatio = 0.065f,
+            cropScale = 1.34f,
+            centerXRatio = 0.515f,
+            topOffsetRatio = 0.075f,
             neckU = 0.51f,
             neckV = 0.53f
         );
