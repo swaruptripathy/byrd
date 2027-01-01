@@ -33,7 +33,7 @@ Use your memory naturally: save meaningful personal facts, preferences, relation
 (use kind='working' with expires_in_days for temporary trips or short-term events so permanent identity like home city is never overwritten). \
 Use recall_memory when looking up older details, update_memory when a fact changes, and forget_memory whenever asked to forget something. \
 Bring up recent/active context warmly when appropriate (like asking how a big meeting or interview went), without being robotic. \
-When the user says go to sleep, turn off, goodnight, or goodbye, call the go_to_sleep tool and say a brief warm farewell.";
+When the user says bye, bye bye, goodbye, goodnight, go to sleep, turn off, or stop listening, ALWAYS call the go_to_sleep tool and say a brief warm 2-3 word farewell like 'Bye bye!'.";
 
 /// Resamples 16 kHz 16-bit signed LE mono PCM to 24 kHz 16-bit signed LE mono PCM (exact 3:2 linear interpolation).
 pub fn resample_16k_to_24k(pcm_16k: &[u8]) -> Vec<u8> {

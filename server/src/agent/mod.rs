@@ -38,7 +38,7 @@ const SYSTEM_PROMPT: &str = "You are Nori, a witty, warm, ultra-helpful AI parro
 Keep spoken answers crisp (1-3 short sentences) unless the user asks for details. \
 Use your memory tools naturally: save meaningful personal facts/plans/preferences with remember_memory (use working + expires_in_days for temporary trips so you never overwrite permanent identity), \
 recall older details with recall_memory, update corrected facts with update_memory, and permanently delete anything requested with forget_memory. \
-If the user says go to sleep, turn off, goodnight, or goodbye, call the go_to_sleep tool and give a tiny warm farewell.";
+If the user says bye, bye bye, goodbye, goodnight, go to sleep, turn off, or stop listening, ALWAYS call the go_to_sleep tool and give a tiny warm 2-3 word farewell like 'Bye bye!'.";
 
 const MAX_TOOL_ROUNDS: usize = 5;
 const MAX_HISTORY_MESSAGES: usize = 16;
@@ -57,7 +57,8 @@ pub enum WakeMatch {
 }
 
 /// Checks whether `transcript` contains any configured wake word on word boundaries,
-/// and strips the leading wake phrase if followed by a command.
+/// preserves commands placed before OR after the wake word (e.g. "Bye bye Nori" or "Hey Nori, what time is it?"),
+/// and also recognizes direct standalone farewells like "Bye bye".
 pub fn extract_wake_command(transcript: &str, wake_words: &[String]) -> WakeMatch {
     let trimmed = transcript.trim();
     if trimmed.is_empty() {
@@ -65,7 +66,23 @@ pub fn extract_wake_command(transcript: &str, wake_words: &[String]) -> WakeMatc
     }
 
     let lower = trimmed.to_lowercase();
-    let mut best_match_end: Option<usize> = None;
+    let normalized_phrase: String = lower
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c.is_whitespace() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    // Allow direct intentional farewell phrases ("bye bye", "go to sleep") even without saying "Nori".
+    if matches!(
+        normalized_phrase.as_str(),
+        "bye bye" | "byebye" | "ok bye bye" | "okay bye bye" | "go to sleep" | "ok go to sleep"
+    ) {
+        return WakeMatch::Command(trimmed.to_string());
+    }
+
+    let mut best_match: Option<(usize, usize)> = None;
 
     // Sort longest first so "hey nori" matches before "nori".
     let mut sorted: Vec<&String> = wake_words.iter().collect();
@@ -92,31 +109,47 @@ pub fn extract_wake_command(transcript: &str, wake_words: &[String]) -> WakeMatc
                     .map(|c| c.is_alphanumeric())
                     .unwrap_or(false);
             if before_ok && after_ok {
-                best_match_end = Some(end);
+                best_match = Some((start, end));
                 break;
             }
             search_from = start + 1;
         }
-        if best_match_end.is_some() {
+        if best_match.is_some() {
             break;
         }
     }
 
-    let Some(end_idx) = best_match_end else {
+    let Some((start_idx, end_idx)) = best_match else {
         return WakeMatch::Ignored;
     };
 
-    // Strip punctuation/whitespace right after the wake word to isolate the actual command.
+    // Strip punctuation/whitespace right after the wake word to isolate a trailing command.
     let remainder = trimmed
         .get(end_idx..)
         .unwrap_or("")
         .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | '!' | '?' | ':' | '-'))
         .trim();
 
-    if remainder.is_empty() {
+    if !remainder.is_empty() {
+        return WakeMatch::Command(remainder.to_string());
+    }
+
+    // If nothing followed the wake word, check for a leading command (e.g. "Bye bye Nori", "Goodnight Nori").
+    let prefix = trimmed
+        .get(..start_idx)
+        .unwrap_or("")
+        .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | '!' | '?' | ':' | '-'))
+        .trim();
+    let prefix_lower = prefix.to_lowercase();
+    let bare_greeting = matches!(
+        prefix_lower.as_str(),
+        "" | "hey" | "hi" | "hello" | "ok" | "okay" | "yo"
+    );
+
+    if bare_greeting {
         WakeMatch::WakeOnly
     } else {
-        WakeMatch::Command(remainder.to_string())
+        WakeMatch::Command(prefix.to_string())
     }
 }
 
@@ -807,6 +840,18 @@ mod tests {
         assert_eq!(
             extract_wake_command("Norie tell me a joke", &words),
             WakeMatch::Command("tell me a joke".to_string())
+        );
+        assert_eq!(
+            extract_wake_command("Bye bye Nori!", &words),
+            WakeMatch::Command("Bye bye".to_string())
+        );
+        assert_eq!(
+            extract_wake_command("Bye bye!", &words),
+            WakeMatch::Command("Bye bye!".to_string())
+        );
+        assert_eq!(
+            extract_wake_command("Goodnight Nori", &words),
+            WakeMatch::Command("Goodnight".to_string())
         );
         assert_eq!(
             extract_wake_command("stop ignoring me please", &words),

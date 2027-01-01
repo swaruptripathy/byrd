@@ -592,7 +592,7 @@ impl ToolRegistry {
             },
             ToolSpec {
                 name: "go_to_sleep".to_string(),
-                description: "Put Nori to sleep and turn off the smartwatch companion when the user says goodbye, goodnight, go to sleep, turn off, or stop listening.".to_string(),
+                description: "Put Nori to sleep and close the smartwatch companion when the user says bye, bye bye, goodbye, goodnight, go to sleep, turn off, or stop listening.".to_string(),
                 parameters: json!({ "type": "object", "properties": {} }),
             },
             ToolSpec {
