@@ -1,104 +1,210 @@
 <p align="center">
-  <img src="assets/byrd-logo.svg" alt="Byrd Logo" width="128" height="128" />
+  <img src="assets/byrd-logo.svg" alt="Byrd Logo" width="120" height="120" />
 </p>
 
 <h1 align="center">Byrd</h1>
 
 <p align="center">
-  <strong>Open-source, self-hosted AI companion for any Android or Wear OS smartwatch (API 28+)</strong><br/>
-  Worn on you or sitting on your desk — powered by Rust, SQLite FTS5 memory, native Speech-to-Speech, and MCP.
+  <strong>Turn any Android or Wear OS smartwatch into an always-ready AI companion.</strong><br/>
+  Worn on your wrist or sitting on your desk — fast speech-to-speech voice, persistent SQLite memory, and 1-tap MCP integrations.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="Apache 2.0 License" /></a>
+  <a href="https://github.com/swaruptripathy/byrd/actions"><img src="https://github.com/swaruptripathy/byrd/actions/workflows/build.yml/badge.svg" alt="Build Status" /></a>
   <img src="https://img.shields.io/badge/server-Rust-orange.svg" alt="Rust Server" />
   <img src="https://img.shields.io/badge/watch-Kotlin%20API%2028%2B-38BDF8.svg" alt="Kotlin Watch API 28+" />
-  <img src="https://img.shields.io/badge/protocol-MCP%20%2B%20WebSocket-34D399.svg" alt="MCP + WebSocket" />
+  <img src="https://img.shields.io/badge/memory-SQLite%20FTS5-34D399.svg" alt="SQLite FTS5" />
+</p>
+
+<p align="center">
+  <a href="#-5-minute-setup">5-Minute Setup</a> ·
+  <a href="#-how-it-works">How It Works</a> ·
+  <a href="#-voice--watch-controls">Controls</a> ·
+  <a href="#-connecting-apps-mcp">Connect Apps</a> ·
+  <a href="#-companion-memory">Memory</a> ·
+  <a href="#-roadmap">Roadmap</a>
 </p>
 
 ---
 
-Byrd gives **any Android or Wear OS smartwatch** — even older 1 GB RAM watches like the OPPO Watch (`OW19W8`) — a second life as an always-ready personal AI agent.
+## Meet Nori
 
-Meet **Nori**, Byrd's flagship animated companion (with **Pip** and **Oona** planned next).
+Most AI wearables lock you into proprietary hardware, subscriptions, and closed clouds. **Byrd** breathes new life into smartwatches you already own — even older **1 GB RAM / Wear OS 2 (Android 9)** watches — with **zero Google Play Services**, a **~12 MB RAM Rust server**, and a living animated companion named **Nori**.
 
-## Highlights
+<p align="center">
+  <img src="watch/app/src/main/res/drawable-nodpi/nori_idle.jpg" alt="Nori Idle" width="160" />
+  &nbsp;&nbsp;
+  <img src="watch/app/src/main/res/drawable-nodpi/nori_listening.jpg" alt="Nori Listening" width="160" />
+  &nbsp;&nbsp;
+  <img src="watch/app/src/main/res/drawable-nodpi/nori_speaking.jpg" alt="Nori Speaking" width="160" />
+</p>
 
-- **Ultra-lightweight Rust + Lean Kotlin:**
-  - **Server (`server/`):** Single Rust binary (`tokio` + `axum` + bundled `SQLite` with `FTS5`) — ~10–15 MB idle RAM, zero GC pauses, strict timeouts, instant barge-in cancellation.
-  - **Watch (`watch/`):** Pure Kotlin + Android Views (`minSdk = 28`, 32-bit `armeabi-v7a` safe, **zero Google Play Services**, **zero AndroidX/Compose bloat**).
-- **Native Speech-to-Speech + Model-Agnostic Fallback:**
-  - Runs **OpenAI Realtime** (`gpt-realtime-2.1-mini`) out of the box for sub-second streaming voice, wake-word gating (`"Hey Nori"` / `"Nori"`), and natural follow-ups.
-  - Also supports any OpenAI-compatible LLM (`OpenAI`, `Gemini`, `OpenRouter`, `Groq`, `Ollama`) + STT/TTS, plus a zero-key `mock` mode.
-- **Persistent SQLite + FTS5 Companion Memory:**
-  - Token-budgeted **Core Identity** (~250 tokens), **Recent & Working Context** (~200 tokens), and **BM25 FTS5 Recall** (~300 tokens) across 5 memory types (`identity`, `preference`, `relationship`, `episodic`, `working`) with expiration, versioning, and live forget scrubbing.
-- **Muse-Style Phone Hub (`/setup`) + Watch QR Handoff:**
-  - Scan a QR code right on your watch to manage **Instant Built-ins** (Weather, Web Search, Voice Notes), **1-Tap Host Mac Apps** (Calendar, Reminders, Mail, Apple Notes), **Cloud MCP Connectors** (Streamable HTTP/SSE — Zapier, Notion, Linear, Composio), **Local stdio MCPs**, and your **Companion Memory** from your phone.
-- **Human-in-the-Loop Watch Safety:**
-  - Read actions run silently; sensitive actions (sending email, creating calendar events, deleting memories, or write/send MCP tools) vibrate your watch with a **1-tap Approve / Deny** card.
+### Why Byrd?
 
-## Repository Layout
+| | What you get |
+|---|---|
+| ⚡ **Real Speech-to-Speech** | Sub-second streaming voice via OpenAI Realtime (`gpt-realtime-2.1-mini`) with instant tap-to-interrupt barge-in — or swap in Ollama / Gemini / OpenRouter / Groq. |
+| 🧠 **Memory That Actually Lasts** | Local **SQLite + FTS5** memory with strict token budgets, 5 typed memory classes, automatic expiration for temporary trips, and live forget scrubbing. |
+| 📱 **Phone Setup via QR Code** | Never type on a tiny watch keyboard. Swipe down on Nori → scan the QR code with your phone to toggle apps, paste MCP links, or edit memories in real time. |
+| 🔌 **Muse-Style Connectors** | Built-in zero-key **Weather** & **Web Search**, 1-tap **macOS Calendar / Mail / Reminders / Notes**, plus **Remote HTTP/SSE** & **Local stdio MCP** servers. |
+| 🛡️ **1-Tap Approval on Watch** | Read actions run silently; sending emails, creating events, deleting memories, or running sensitive MCP tools vibrate the watch for explicit **Approve / Deny**. |
+| 🪶 **Built for Old Watches** | Pure Kotlin + Android Views (`minSdk 28`, 32-bit `armeabi-v7a` safe, no Google Play Services, no Compose bloat). Tested daily on OPPO Watch (`OW19W8`, 899 MB RAM). |
 
-```text
-byrd/
-├── protocol/   # Provider-neutral WebSocket protocol (JSON control + raw PCM audio)
-├── server/     # Rust agent gateway, Realtime bridge, SQLite FTS5 memory, MCP client & /setup UI
-└── watch/      # Lean Kotlin Android/Wear OS client (API 28+, zero Google Play Services)
+---
+
+## 🧭 How It Works
+
+```mermaid
+flowchart LR
+    W["⌚ Smartwatch App\n(Kotlin · API 28+ · Edge VAD)"] <-->|"WebSocket\nPCM Audio + JSON"| S["🦀 Byrd Server\n(Rust · Tokio · Axum)"]
+    P["📱 Phone Browser\n(/setup via Watch QR)"] -->|"REST API\nLive Sync"| S
+    S <-->|"Realtime S2S / LLM"| AI["🤖 AI Model\n(OpenAI Realtime · Ollama · Gemini)"]
+    S <--> DB[("🧠 SQLite + FTS5\nCompanion Memory")]
+    S <--> MCP["🔌 Integrations\n(Remote HTTP MCP · Local MCP · Mac Apps)"]
 ```
 
-## Quick Start
+- **The watch stays ultra-thin:** It only animates Nori, runs local voice activity detection (VAD), streams audio, and shows approval cards. Your API keys and personal data **never touch the watch**.
+- **Your computer (or a \$5 VPS) is your private brain:** Everything runs self-hosted under your `AUTH_TOKEN`.
 
-### 1. Run the Rust Server (2 lines in `.env`)
+---
+
+## 🚀 5-Minute Setup
+
+### Step 1 — Start the Rust Server
 
 ```bash
-cd server
+git clone https://github.com/swaruptripathy/byrd.git
+cd byrd/server
 cp .env.example .env
-# Edit .env and set:
-#   OPENAI_API_KEY=sk-...
-#   AUTH_TOKEN=$(openssl rand -hex 24)
-# (Leave OPENAI_API_KEY blank to test audio & approvals in free offline mock mode.)
+```
+
+Open `server/.env` — you only need **2 lines**:
+
+```env
+OPENAI_API_KEY=sk-...                    # Leave blank for free offline mock mode
+AUTH_TOKEN=replace-with-random-hex       # Generate with: openssl rand -hex 24
+```
+
+Then run the server:
+
+```bash
 cargo run --release
 ```
 
-The server listens on `0.0.0.0:8787`:
-- Watch WebSocket: `ws://<your-host-ip>:8787/ws`
-- Phone Hub (Connectors & Memory): `http://<your-host-ip>:8787/setup`
+> **macOS note:** If `cargo` reports an SDK linker error from Xcode Command Line Tools, run `export SDKROOT=$(xcrun --show-sdk-path)` (or pin your installed SDK version) before `cargo run`.
 
-### 2. Build & Install the Watch App (Wear OS 2+ / Android 9+)
+---
 
-**Option A — Download from GitHub Actions:**
-Download `byrd-watch-debug-apk` from the **Build** workflow and install via ADB:
+### Step 2 — Install the Watch App
+
+Enable **ADB Debugging** (and **Debug over Wi-Fi**) in your watch's Developer Options, then connect:
+
 ```bash
 adb connect <watch-ip>:5555
-adb install -r app-debug.apk
 ```
 
-**Option B — Build locally:**
-```bash
-cd watch
-gradle assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+- **Option A — Easiest (No Android SDK needed):** Download `byrd-watch-debug-apk` from the latest [GitHub Actions Build](https://github.com/swaruptripathy/byrd/actions), unzip, and install:
+  ```bash
+  adb install -r app-debug.apk
+  ```
+- **Option B — Build locally (JDK 17 + Android SDK 34 + Gradle 8.7):**
+  ```bash
+  cd ../watch
+  gradle assembleDebug
+  adb install -r app/build/outputs/apk/debug/app-debug.apk
+  ```
 
-### 3. Pair Watch & Open Phone Hub
+---
 
-Send your server URL and token once over ADB (no typing on the watch keyboard):
+### Step 3 — Pair Watch & Open Phone Hub
+
+Push your server address and token to the watch once over ADB (no tiny keyboard typing):
+
 ```bash
 adb shell am start -n dev.wristagent.watch/.MainActivity \
-  --es server_url ws://<your-host-ip>:8787/ws \
+  --es server_url ws://<your-computer-ip>:8787/ws \
   --es auth_token <your-auth-token>
 ```
 
-**Watch Controls:**
-- **Say `"Hey Nori"` / `"Nori"`** (hands-free) or **tap Nori** to talk; tap while speaking to interrupt immediately.
-- **Swipe down** on Nori → open **Byrd Settings** → tap **Manage on Phone (Scan QR)** to configure connectors and memory from your phone.
-- **Say `"Go to sleep"` / `"Goodnight"`** to let Nori put the app to sleep cleanly.
+That's it! Nori will appear on your watch. **Swipe down** → tap **Manage on Phone (Scan QR)** to open the Byrd Hub (`http://<your-computer-ip>:8787/setup`) on your phone.
 
-## Security
+---
 
-Always set `AUTH_TOKEN` in `server/.env` before exposing the server on a LAN or connecting API keys / MCP servers. Never commit `.env`, `integrations.json`, or `byrd_memory.db`. See [SECURITY.md](SECURITY.md) for details.
+## 🎙️ Voice & Watch Controls
 
-## License & Brand Notice
+| Action / Phrase | What happens |
+|---|---|
+| **`"Hey Nori, ..."`** or **`"Nori, ..."`** | Hands-free wake + answer (with subtle wake chime) |
+| **`"Hey Nori"`** *(pause)* | Nori greets you and listens for 15 seconds for your question |
+| **Tap Nori** | Instant manual push-to-talk (or tap while speaking to interrupt) |
+| **Swipe down** | Open **Byrd Settings** (status, hands-free toggle, active apps, QR handoff) |
+| **`"Bye bye"`** / **`"Bye bye Nori"`** / **`"Go to sleep"`** | Nori says a quick farewell and puts the app to sleep cleanly |
 
-- **Code:** Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
-- **Brand & Artwork:** The **Byrd** and **Nori** names and original 3D character artwork are reserved for the official Byrd project. If you fork the codebase, please use your own project name and character artwork.
+---
+
+## 🔌 Connecting Apps (MCP)
+
+Open **`/setup`** from your phone (via the watch QR code) to manage all integrations with zero code:
+
+1. **Instant Built-ins (Zero Setup):** ☀️ Weather (Open-Meteo), 🌐 Web Search, 🎙️ Voice Notes.
+2. **Host Mac Apps (1-Tap, Zero OAuth):** When hosted on macOS, flip **Calendar**, **Reminders**, **Mail**, or **Apple Notes** ON to use accounts already signed into your Mac.
+3. **Cloud Apps (Paste 1 MCP Link):** Full **Streamable HTTP / SSE MCP** support — connect **Zapier MCP** (Gmail + Google Calendar + 8,000 apps via 1-click Google sign-in), **Notion**, **Linear**, or **Composio** with a single URL.
+4. **Advanced Local MCP (`stdio`):** Expand the Advanced drawer for local `npx` / `uvx` / Python / Rust MCP servers (Filesystem, Playwright Browser, GitHub, custom scripts).
+
+Everything you toggle or connect on your phone **syncs live to Nori immediately**.
+
+---
+
+## 🧠 Companion Memory
+
+Byrd stores personal memory privately on your server in **`server/byrd_memory.db`** (SQLite + FTS5) using strict token budgets so voice turns stay fast and affordable even with thousands of memories:
+
+| Layer | Budget | What it holds |
+|---|---|---|
+| **Core Identity** | ~250 tokens | Your profile (name, city, occupation) + explicitly pinned facts |
+| **Recent & Working Context** | ~200 tokens | Active projects, temporary trips (`expires_at`), and events from the last 14 days |
+| **Proactive & Explicit Recall** | ~300 tokens | FTS5 BM25 ranked search across `identity`, `preference`, `relationship`, `episodic`, and `working` memories |
+
+- View, edit, pin/unpin, search, or permanently forget anything from the **🧠 Memory** tab on your phone — or by voice (*"Remember I'm in Berlin for 5 days"*, *"Forget my hotel code"*).
+- Forgetting a memory deletes its full version chain from SQLite **and** scrubs it from active conversation history immediately.
+
+---
+
+## ⚙️ Alternative AI Providers
+
+Byrd defaults to **OpenAI Realtime** when `OPENAI_API_KEY` is set. To run **Ollama**, **Gemini**, **OpenRouter**, **Groq**, or **free offline Mock mode**, uncomment the optional settings in [`server/.env.example`](server/.env.example).
+
+---
+
+## 📁 Project Structure
+
+```text
+byrd/
+├── assets/     # Official Byrd tactile-pixel SVG & PNG brand marks
+├── protocol/   # Provider-neutral WebSocket spec (JSON control + raw PCM audio)
+├── server/     # Rust agent gateway, Realtime bridge, SQLite FTS5 memory, MCP client & /setup web UI
+└── watch/      # Lean Kotlin Android/Wear OS client (API 28+, zero Google Play Services)
+```
+
+---
+
+## 🗺️ Roadmap
+
+- [x] Real-time Speech-to-Speech (`openai_realtime`) + wake-word gating + barge-in
+- [x] Animated companion (**Nori**) with breathing, blinking, head-cock & live lip-sync
+- [x] Embedded Phone Hub (`/setup`) + scannable Watch QR code
+- [x] Remote HTTP/SSE MCP + Local stdio MCP + 1-tap macOS connectors
+- [x] Persistent SQLite + FTS5 Companion Memory with live forget scrubbing
+- [ ] More Byrd companions (**Pip** & **Oona**) with swipe-to-switch
+- [ ] **Gemini Live API** as a second native Speech-to-Speech provider
+- [ ] One-command **Docker** deploy for 24/7 VPS hosting
+- [ ] Optional background memory consolidation & semantic embeddings
+
+---
+
+## 🔒 Security & License
+
+- **Security:** Always set `AUTH_TOKEN` before running on a LAN or connecting real accounts. Never commit `.env`, `integrations.json`, or `byrd_memory.db`. See [SECURITY.md](SECURITY.md).
+- **Code License:** [Apache License 2.0](LICENSE) — free for personal, open-source, and commercial use.
+- **Brand & Artwork Notice:** The **Byrd** and **Nori** names, tactile pixel logo, and original 3D character artwork are reserved for the official Byrd project. If you fork Byrd, please use your own project name and artwork.
