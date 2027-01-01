@@ -214,6 +214,9 @@ pub async fn handle_watch_socket(
                         let _ = tx.send(approved);
                     }
                 }
+                Ok(ClientMessage::SetCompanion { companion }) => {
+                    info!(companion = %companion, "watch selected Byrd companion");
+                }
                 Ok(ClientMessage::GetIntegrations) => {
                     let items = ctx.tools.list_integrations().await;
                     let _ = out_tx

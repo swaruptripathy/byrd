@@ -117,7 +117,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Hey Nori"
+                        android:text="Voice Wake"
                         android:textColor="#F8FAFC"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -125,7 +125,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Hands-free voice wake"
+                        android:text="Say &quot;Hey Nori&quot; or &quot;Hey Pip&quot;"
                         android:textColor="#94A3B8"
                         android:textSize="10sp" />
                 </LinearLayout>

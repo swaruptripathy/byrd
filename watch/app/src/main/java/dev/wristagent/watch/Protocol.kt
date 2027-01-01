@@ -83,4 +83,10 @@ object Protocol {
             .put("type", "get_setup_qr")
             .put("base_url", baseUrl)
             .toString()
+
+    fun setCompanion(companion: String): String =
+        JSONObject()
+            .put("type", "set_companion")
+            .put("companion", companion)
+            .toString()
 }

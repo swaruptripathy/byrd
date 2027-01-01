@@ -34,18 +34,56 @@ class AvatarView @JvmOverloads constructor(
         private const val VERTS_COUNT = (MESH_W + 1) * (MESH_H + 1)
     }
 
+    enum class Bird(val id: String, val displayName: String, val wakeLabel: String) {
+        NORI("nori", "Nori", "Hey Nori"),
+        PIP("pip", "Pip", "Hey Pip");
+
+        companion object {
+            fun fromId(id: String?): Bird =
+                values().firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NORI
+        }
+    }
+
     private enum class Frame {
         IDLE, BLINK, LISTENING, THINKING, SPEAKING, ALERT
     }
 
-    private val bitmaps: Map<Frame, Bitmap> = mapOf(
-        Frame.IDLE to decodeClean(R.drawable.nori_idle),
-        Frame.BLINK to decodeClean(R.drawable.nori_blink),
-        Frame.LISTENING to decodeClean(R.drawable.nori_listening),
-        Frame.THINKING to decodeClean(R.drawable.nori_thinking),
-        Frame.SPEAKING to decodeClean(R.drawable.nori_speaking),
-        Frame.ALERT to decodeClean(R.drawable.nori_alert)
-    )
+    private var activeCompanion: Bird = Bird.NORI
+    private var bitmaps: Map<Frame, Bitmap> = loadCompanionBitmaps(Bird.NORI)
+
+    fun setCompanion(companion: Bird) {
+        if (companion == activeCompanion) return
+        val oldBitmaps = bitmaps
+        activeCompanion = companion
+        bitmaps = loadCompanionBitmaps(companion)
+        oldBitmaps.values.forEach { bmp ->
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+        currentFrame = targetFrameFor(state)
+        previousFrame = currentFrame
+        blendProgress = 1f
+        triggerHappyPulse()
+        invalidate()
+    }
+
+    private fun loadCompanionBitmaps(companion: Bird): Map<Frame, Bitmap> = when (companion) {
+        Bird.NORI -> mapOf(
+            Frame.IDLE to decodeClean(R.drawable.nori_idle),
+            Frame.BLINK to decodeClean(R.drawable.nori_blink),
+            Frame.LISTENING to decodeClean(R.drawable.nori_listening),
+            Frame.THINKING to decodeClean(R.drawable.nori_thinking),
+            Frame.SPEAKING to decodeClean(R.drawable.nori_speaking),
+            Frame.ALERT to decodeClean(R.drawable.nori_alert)
+        )
+        Bird.PIP -> mapOf(
+            Frame.IDLE to decodeClean(R.drawable.pip_idle),
+            Frame.BLINK to decodeClean(R.drawable.pip_blink),
+            Frame.LISTENING to decodeClean(R.drawable.pip_listening),
+            Frame.THINKING to decodeClean(R.drawable.pip_thinking),
+            Frame.SPEAKING to decodeClean(R.drawable.pip_speaking),
+            Frame.ALERT to decodeClean(R.drawable.pip_alert)
+        )
+    }
 
     private var state: VisualState = VisualState.DISCONNECTED
     private var phase: Float = 0f
@@ -338,6 +376,8 @@ class AvatarView @JvmOverloads constructor(
             VisualState.LISTENING, VisualState.SPEAKING -> {
                 val color = if (state == VisualState.LISTENING) {
                     Color.rgb(52, 211, 153)
+                } else if (activeCompanion == Bird.PIP) {
+                    Color.rgb(251, 146, 60)
                 } else {
                     Color.rgb(56, 217, 255)
                 }

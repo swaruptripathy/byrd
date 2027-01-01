@@ -41,6 +41,10 @@ pub enum ClientMessage {
         /// Base HTTP URL derived by the watch from its configured WebSocket URL (e.g. http://192.168.1.42:8787)
         base_url: String,
     },
+    SetCompanion {
+        /// Active Byrd companion id: "nori", "pip", or "oona"
+        companion: String,
+    },
     Ping {
         ts: u64,
     },

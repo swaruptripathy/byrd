@@ -33,6 +33,7 @@ class MainActivity : Activity(), AgentClient.Listener {
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_HANDS_FREE = "hands_free_enabled"
+        private const val KEY_COMPANION = "active_companion"
         private const val DEFAULT_URL = "ws://192.168.0.100:8787/ws"
         private const val REQ_AUDIO_PERMISSION = 1001
         private const val APPROVAL_FALLBACK_TIMEOUT_MS = 65_000L
@@ -150,11 +151,13 @@ class MainActivity : Activity(), AgentClient.Listener {
 
         client = AgentClient(deviceId, this)
         handleConfigIntent(intent)
+        avatarView.setCompanion(savedCompanion())
 
         // Zero-clutter gestures:
-        //   Hands-free default = Just say "Hey Nori, ..."
+        //   Hands-free default = Just say "Hey Nori" or "Hey Pip"
         //   Tap anywhere       = Instant manual Talk / Auto-send / Barge-in
         //   Long-press         = Cancel active turn
+        //   Swipe left / right = Switch Byrd companion (Nori <-> Pip)
         //   Swipe down         = Sleek Byrd Settings sheet
         val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
@@ -179,6 +182,10 @@ class MainActivity : Activity(), AgentClient.Listener {
                 val dy = e2.y - start.y
                 if (dy > SWIPE_THRESHOLD_PX && abs(dy) > abs(dx) && abs(velocityY) > SWIPE_VELOCITY_THRESHOLD) {
                     openSettingsSheet()
+                    return true
+                }
+                if (abs(dx) > SWIPE_THRESHOLD_PX && abs(dx) > abs(dy) * 1.3f && abs(velocityX) > SWIPE_VELOCITY_THRESHOLD) {
+                    cycleCompanion(if (dx < 0) 1 else -1)
                     return true
                 }
                 return false
@@ -583,12 +590,46 @@ class MainActivity : Activity(), AgentClient.Listener {
 
     // --- AgentClient.Listener callbacks (block bodies returning Unit) ---
 
+    private fun savedCompanion(): AvatarView.Bird {
+        val id = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_COMPANION, AvatarView.Bird.NORI.id)
+        return AvatarView.Bird.fromId(id)
+    }
+
+    private fun cycleCompanion(delta: Int) {
+        val all = AvatarView.Bird.values()
+        val cur = savedCompanion()
+        val nextIdx = (cur.ordinal + delta + all.size) % all.size
+        val next = all[nextIdx]
+
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_COMPANION, next.id)
+            .apply()
+
+        vibrateShort()
+        avatarView.setCompanion(next)
+        showBriefPill("${next.displayName} · Say \"${next.wakeLabel}\"")
+
+        // Reconnect cleanly so OpenAI Realtime boots directly into the new companion's voice & wake words!
+        stopManualListening(sendEnd = false)
+        audioEngine.stopPlayback()
+        connectToServer()
+    }
+
     override fun onConnected() {
         mainHandler.post {
             isConnected = true
             offlineDot.visibility = View.GONE
-            toastPill.visibility = View.GONE
+            val currentToast = toastPill.text?.toString().orEmpty()
+            if (currentToast.startsWith("Offline") ||
+                currentToast.startsWith("Connect") ||
+                currentToast.startsWith("Reconnect")
+            ) {
+                toastPill.visibility = View.GONE
+            }
             if (isSettingsOpen) updateSettingsBadge()
+            client.sendText(Protocol.setCompanion(savedCompanion().id))
             client.sendText(Protocol.getIntegrations())
             avatarView.setState(VisualState.IDLE)
             avatarView.triggerHappyPulse()

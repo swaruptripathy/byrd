@@ -28,16 +28,18 @@
 
 ---
 
-## Meet Nori
+## Meet the Flock — Nori & Pip
 
-Most AI wearables lock you into proprietary hardware, subscriptions, and closed clouds. **Byrd** breathes new life into smartwatches you already own — even older **1 GB RAM / Wear OS 2 (Android 9)** watches — with **zero Google Play Services**, a **~12 MB RAM Rust server**, and a living animated companion named **Nori**.
+Most AI wearables lock you into proprietary hardware, subscriptions, and closed clouds. **Byrd** breathes new life into smartwatches you already own — even older **1 GB RAM / Wear OS 2 (Android 9)** watches — with **zero Google Play Services**, a **~12 MB RAM Rust server**, and living animated companions you can switch between with a swipe.
 
 <p align="center">
-  <img src="watch/app/src/main/res/drawable-nodpi/nori_idle.jpg" alt="Nori Idle" width="160" />
-  &nbsp;&nbsp;
-  <img src="watch/app/src/main/res/drawable-nodpi/nori_listening.jpg" alt="Nori Listening" width="160" />
-  &nbsp;&nbsp;
-  <img src="watch/app/src/main/res/drawable-nodpi/nori_speaking.jpg" alt="Nori Speaking" width="160" />
+  <img src="watch/app/src/main/res/drawable-nodpi/nori_idle.jpg" alt="Nori — Cyan Songbird" width="170" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="watch/app/src/main/res/drawable-nodpi/pip_speaking.jpg" alt="Pip — Cobalt Kingfisher" width="170" />
+</p>
+
+<p align="center">
+  <strong>Nori</strong> — Calm, warm songbird (<code>"Hey Nori"</code>) &nbsp;·&nbsp; <strong>Pip</strong> — Energetic, upbeat kingfisher (<code>"Hey Pip"</code>)
 </p>
 
 ### Why Byrd?
@@ -145,11 +147,12 @@ That's it! Nori will appear on your watch. **Swipe down** → tap **Manage on Ph
 
 | Action / Phrase | What happens |
 |---|---|
-| **`"Hey Nori, ..."`** or **`"Nori, ..."`** | Hands-free wake + answer (with subtle wake chime) |
-| **`"Hey Nori"`** *(pause)* | Nori greets you and listens for 15 seconds for your question |
-| **Tap Nori** | Instant manual push-to-talk (or tap while speaking to interrupt) |
+| **`"Hey Nori, ..."`** / **`"Hey Pip, ..."`** | Hands-free wake + answer for the active companion (with subtle wake chime) |
+| **`"Hey Nori"`** / **`"Hey Pip"`** *(pause)* | Companion greets you and listens for 15 seconds for your question |
+| **Swipe left / right** | Switch Byrd companions (**Nori ↔ Pip**) with instant voice & personality switch |
+| **Tap companion** | Instant manual push-to-talk (or tap while speaking to interrupt) |
 | **Swipe down** | Open **Byrd Settings** (status, hands-free toggle, active apps, QR handoff) |
-| **`"Bye bye"`** / **`"Bye bye Nori"`** / **`"Go to sleep"`** | Nori says a quick farewell and puts the app to sleep cleanly |
+| **`"Bye bye"`** / **`"Bye bye Pip"`** / **`"Go to sleep"`** | Companion says a quick farewell and puts the app to sleep cleanly |
 
 ---
 
@@ -206,7 +209,7 @@ byrd/
 - [x] Embedded Phone Hub (`/setup`) + scannable Watch QR code
 - [x] Remote HTTP/SSE MCP + Local stdio MCP + 1-tap macOS connectors
 - [x] Persistent SQLite + FTS5 Companion Memory with live forget scrubbing
-- [ ] More Byrd companions (**Pip** & **Oona**) with swipe-to-switch
+- [x] Swipe-to-switch Byrd companions (**Nori** & **Pip** live; **Oona** coming next!)
 - [ ] **Gemini Live API** as a second native Speech-to-Speech provider
 - [ ] One-command **Docker** deploy for 24/7 VPS hosting
 - [ ] Optional background memory consolidation & semantic embeddings

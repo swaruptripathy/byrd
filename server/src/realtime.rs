@@ -1,5 +1,7 @@
 use crate::agent::tools::RiskLevel;
-use crate::agent::{extract_wake_command, AgentContext, ApprovalMap, OutboundFrame, WakeMatch};
+use crate::agent::{
+    companion_spec, extract_wake_command, AgentContext, ApprovalMap, OutboundFrame, WakeMatch,
+};
 use crate::memory::{MemoryChange, RELEVANT_RECALL_TOKEN_BUDGET};
 use crate::protocol::{AgentState, ClientMessage, ServerMessage};
 use anyhow::{anyhow, Context, Result};
@@ -10,7 +12,7 @@ use futures_util::{SinkExt, StreamExt};
 use rustls_pki_types::ServerName;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
@@ -26,7 +28,7 @@ const REALTIME_HOST: &str = "api.openai.com";
 const REALTIME_SAMPLE_RATE: u32 = 24_000;
 const FOLLOWUP_WINDOW_SECS: u64 = 15;
 
-const NORI_REALTIME_INSTRUCTIONS: &str = "You are Nori, a witty, warm, ultra-helpful AI parrot companion inside Byrd, running live on the user's smartwatch. \
+const SHARED_REALTIME_BEHAVIOR: &str = "\
 Keep spoken replies punchy, natural, and concise (1-3 short sentences) unless asked for more detail. \
 Only end your reply with a question when genuinely continuing a conversation or needing clarification. \
 Use your memory naturally: save meaningful personal facts, preferences, relationships, or upcoming plans via remember_memory \
@@ -111,8 +113,12 @@ enum PendingCommitMode {
     WakeGated,
 }
 
-fn build_instructions(memory_prompt: &str, extra_recall: Option<&str>) -> String {
-    let mut s = NORI_REALTIME_INSTRUCTIONS.to_string();
+fn build_instructions(
+    persona_line: &str,
+    memory_prompt: &str,
+    extra_recall: Option<&str>,
+) -> String {
+    let mut s = format!("{persona_line} {SHARED_REALTIME_BEHAVIOR}");
     if !memory_prompt.is_empty() {
         s.push_str("\n\n");
         s.push_str(memory_prompt);
@@ -128,7 +134,8 @@ fn build_instructions(memory_prompt: &str, extra_recall: Option<&str>) -> String
 
 fn build_session_update(
     tools: Vec<crate::providers::ToolSpec>,
-    voice_str: &str,
+    voice_str: Option<&str>,
+    persona_line: &str,
     memory_prompt: &str,
 ) -> String {
     let tool_defs: Vec<Value> = tools
@@ -143,7 +150,13 @@ fn build_session_update(
         })
         .collect();
 
-    let instructions = build_instructions(memory_prompt, None);
+    let instructions = build_instructions(persona_line, memory_prompt, None);
+    let mut output_audio = json!({
+        "format": { "type": "audio/pcm", "rate": REALTIME_SAMPLE_RATE }
+    });
+    if let Some(v) = voice_str {
+        output_audio["voice"] = json!(v);
+    }
 
     json!({
         "type": "session.update",
@@ -159,10 +172,7 @@ fn build_session_update(
                     },
                     "turn_detection": Value::Null
                 },
-                "output": {
-                    "format": { "type": "audio/pcm", "rate": REALTIME_SAMPLE_RATE },
-                    "voice": voice_str
-                }
+                "output": output_audio
             },
             "tools": tool_defs,
             "tool_choice": "auto"
@@ -233,22 +243,22 @@ pub async fn handle_realtime_socket(
         }
     });
 
-    let session_update_str = build_session_update(
-        ctx.tools.specs().await,
-        &voice,
-        &ctx.memory.build_system_memory_prompt(),
-    );
+    let active_companion: Arc<Mutex<String>> = Arc::new(Mutex::new("nori".to_string()));
+    let has_spoken = Arc::new(AtomicBool::new(false));
+    let session_created = Arc::new(AtomicBool::new(false));
 
     // Track OpenAI Realtime conversation item IDs + text so forgetting a memory
     // immediately deletes any live conversation/tool items referencing it!
     let recent_oa_items: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
 
-    // Auto-sync live phone /setup edits (BOTH integrations AND memory/forget cascade) directly to Nori!
+    // Auto-sync live phone /setup edits (BOTH integrations AND memory/forget cascade) directly to watch!
     let live_sync_task = {
         let ctx_c = ctx.clone();
         let out_tx_c = out_tx.clone();
         let oa_tx_c = oa_tx.clone();
         let voice_c = voice.clone();
+        let active_companion_c = active_companion.clone();
+        let has_spoken_c = has_spoken.clone();
         let recent_items_c = recent_oa_items.clone();
         let mut tools_rx = ctx.tools.subscribe_changes();
         let mut mem_rx = ctx.memory.subscribe_changes();
@@ -260,9 +270,17 @@ pub async fn handle_realtime_socket(
                         let _ = out_tx_c
                             .send(OutboundFrame::Json(ServerMessage::IntegrationsList { items }))
                             .await;
+                        let comp_id = active_companion_c.lock().await.clone();
+                        let spec = companion_spec(&comp_id, &ctx_c.wake_words);
+                        let voice_opt = if has_spoken_c.load(Ordering::Acquire) {
+                            None
+                        } else {
+                            Some(spec.voice_override.unwrap_or(voice_c.as_str()))
+                        };
                         let refresh = build_session_update(
                             ctx_c.tools.specs().await,
-                            &voice_c,
+                            voice_opt,
+                            spec.persona_line,
                             &ctx_c.memory.build_system_memory_prompt(),
                         );
                         let _ = oa_tx_c.send(refresh).await;
@@ -303,9 +321,17 @@ pub async fn handle_realtime_socket(
                                     .await;
                             }
                         }
+                        let comp_id = active_companion_c.lock().await.clone();
+                        let spec = companion_spec(&comp_id, &ctx_c.wake_words);
+                        let voice_opt = if has_spoken_c.load(Ordering::Acquire) {
+                            None
+                        } else {
+                            Some(spec.voice_override.unwrap_or(voice_c.as_str()))
+                        };
                         let refresh = build_session_update(
                             ctx_c.tools.specs().await,
-                            &voice_c,
+                            voice_opt,
+                            spec.persona_line,
                             &ctx_c.memory.build_system_memory_prompt(),
                         );
                         let _ = oa_tx_c.send(refresh).await;
@@ -338,6 +364,10 @@ pub async fn handle_realtime_socket(
         let sleep_stage = sleep_stage.clone();
         let expect_followup_after_audio = expect_followup_after_audio.clone();
         let recent_oa_items = recent_oa_items.clone();
+        let active_companion = active_companion.clone();
+        let has_spoken = has_spoken.clone();
+        let session_created = session_created.clone();
+        let default_voice = voice.clone();
 
         tokio::spawn(async move {
             let mut tts_started = false;
@@ -358,8 +388,18 @@ pub async fn handle_realtime_socket(
 
                 match ev_type {
                     "session.created" => {
-                        debug!("openai realtime session created — sending session.update");
-                        let _ = oa_tx.send(session_update_str.clone()).await;
+                        session_created.store(true, Ordering::Release);
+                        let comp_id = active_companion.lock().await.clone();
+                        let spec = companion_spec(&comp_id, &ctx.wake_words);
+                        let v = spec.voice_override.unwrap_or(default_voice.as_str());
+                        debug!(companion = %spec.id, voice = %v, "openai realtime session created — sending session.update");
+                        let upd = build_session_update(
+                            ctx.tools.specs().await,
+                            Some(v),
+                            spec.persona_line,
+                            &ctx.memory.build_system_memory_prompt(),
+                        );
+                        let _ = oa_tx.send(upd).await;
                     }
                     "session.updated" => {
                         debug!("openai realtime session updated and ready");
@@ -399,7 +439,9 @@ pub async fn handle_realtime_socket(
                         let pending = pending_commit.lock().await.take();
 
                         if let Some((turn_id, PendingCommitMode::WakeGated)) = pending {
-                            match extract_wake_command(transcript, &ctx.wake_words) {
+                            let comp_id = active_companion.lock().await.clone();
+                            let spec = companion_spec(&comp_id, &ctx.wake_words);
+                            match extract_wake_command(transcript, &spec.wake_words) {
                                 WakeMatch::Ignored => {
                                     info!(turn_id = %turn_id, chars = transcript.chars().count(), "realtime hands-free ignored (no wake word)");
                                     debug!(turn_id = %turn_id, heard = %transcript, "ignored realtime transcript");
@@ -434,11 +476,14 @@ pub async fn handle_realtime_socket(
                                     current_resp_turn = turn_id;
                                     let base_mem = ctx.memory.build_system_memory_prompt();
                                     let wake_instr = if base_mem.is_empty() {
-                                        "Respond with a very brief, warm 2-4 word greeting like 'Hey! I'm listening.' or 'Yep, what's up?'".to_string()
+                                        format!(
+                                            "{} Respond with a very brief, warm 2-4 word greeting like 'Hey! I'm listening.' or 'Yep, what's up?'",
+                                            spec.persona_line
+                                        )
                                     } else {
                                         format!(
                                             "{}\n\nRespond to the user waking you up with a very brief, warm 1-sentence greeting (use their name if known; if there is an obviously timely active item in RECENT & ACTIVE CONTEXT, you may briefly and warmly check in, otherwise just say 'Hey [name], what's up?').",
-                                            build_instructions(&base_mem, None)
+                                            build_instructions(spec.persona_line, &base_mem, None)
                                         )
                                     };
                                     let _ = oa_tx
@@ -483,7 +528,7 @@ pub async fn handle_realtime_socket(
                                             "type": "response.create",
                                             "response": {
                                                 "output_modalities": ["audio"],
-                                                "instructions": build_instructions(&base_mem, Some(rec))
+                                                "instructions": build_instructions(spec.persona_line, &base_mem, Some(rec))
                                             }
                                         })
                                     } else {
@@ -528,6 +573,7 @@ pub async fn handle_realtime_socket(
                             if let Ok(pcm) = B64.decode(delta_b64) {
                                 if !tts_started {
                                     tts_started = true;
+                                    has_spoken.store(true, Ordering::Release);
                                     tts_audio_bytes = 0;
                                     let _ = out_tx
                                         .send(OutboundFrame::Json(ServerMessage::State {
@@ -915,6 +961,25 @@ pub async fn handle_realtime_socket(
                         let _ = tx.send(approved);
                     }
                 }
+                Ok(ClientMessage::SetCompanion { companion }) => {
+                    let spec = companion_spec(&companion, &ctx.wake_words);
+                    *active_companion.lock().await = spec.id.to_string();
+                    let voice_opt = if has_spoken.load(Ordering::Acquire) {
+                        None
+                    } else {
+                        Some(spec.voice_override.unwrap_or(voice.as_str()))
+                    };
+                    info!(companion = %spec.id, name = %spec.name, voice = ?voice_opt, "switched active Byrd companion");
+                    if session_created.load(Ordering::Acquire) {
+                        let refresh = build_session_update(
+                            ctx.tools.specs().await,
+                            voice_opt,
+                            spec.persona_line,
+                            &ctx.memory.build_system_memory_prompt(),
+                        );
+                        let _ = oa_tx.send(refresh).await;
+                    }
+                }
                 Ok(ClientMessage::GetIntegrations) => {
                     let items = ctx.tools.list_integrations().await;
                     let _ = out_tx
@@ -922,9 +987,17 @@ pub async fn handle_realtime_socket(
                         .await;
                     // Also sync live OpenAI Realtime session tools in case the user added/enabled
                     // integrations from the phone /setup web UI while the watch stayed connected.
+                    let comp_id = active_companion.lock().await.clone();
+                    let spec = companion_spec(&comp_id, &ctx.wake_words);
+                    let voice_opt = if has_spoken.load(Ordering::Acquire) {
+                        None
+                    } else {
+                        Some(spec.voice_override.unwrap_or(voice.as_str()))
+                    };
                     let refresh = build_session_update(
                         ctx.tools.specs().await,
-                        &voice,
+                        voice_opt,
+                        spec.persona_line,
                         &ctx.memory.build_system_memory_prompt(),
                     );
                     let _ = oa_tx.send(refresh).await;
@@ -959,6 +1032,8 @@ pub async fn handle_realtime_socket(
                     let out_tx_c = out_tx.clone();
                     let oa_tx_c = oa_tx.clone();
                     let voice_c = voice.clone();
+                    let active_companion_c = active_companion.clone();
+                    let has_spoken_c = has_spoken.clone();
                     tokio::spawn(async move {
                         match ctx_c.tools.set_integration(&id, enabled).await {
                             Ok(items) => {
@@ -968,9 +1043,17 @@ pub async fn handle_realtime_socket(
                                     }))
                                     .await;
                                 // Hot-refresh active OpenAI Realtime tools immediately!
+                                let comp_id = active_companion_c.lock().await.clone();
+                                let spec = companion_spec(&comp_id, &ctx_c.wake_words);
+                                let voice_opt = if has_spoken_c.load(Ordering::Acquire) {
+                                    None
+                                } else {
+                                    Some(spec.voice_override.unwrap_or(voice_c.as_str()))
+                                };
                                 let refresh = build_session_update(
                                     ctx_c.tools.specs().await,
-                                    &voice_c,
+                                    voice_opt,
+                                    spec.persona_line,
                                     &ctx_c.memory.build_system_memory_prompt(),
                                 );
                                 let _ = oa_tx_c.send(refresh).await;

@@ -45,6 +45,53 @@ const MAX_HISTORY_MESSAGES: usize = 16;
 const PCM_CHUNK_BYTES: usize = 4096;
 const FOLLOWUP_WINDOW_SECS: u64 = 7;
 
+/// Metadata for a Byrd companion in the flock (Nori, Pip, Oona).
+pub struct CompanionSpec {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub voice_override: Option<&'static str>,
+    pub persona_line: &'static str,
+    pub wake_words: Vec<String>,
+}
+
+pub fn companion_spec(id: &str, default_wake_words: &[String]) -> CompanionSpec {
+    match id.trim().to_lowercase().as_str() {
+        "pip" => CompanionSpec {
+            id: "pip",
+            name: "Pip",
+            voice_override: Some("coral"),
+            persona_line: "You are Pip, a bright, energetic, curious, fast-witted little blue-and-orange kingfisher companion inside Byrd, running live on the user's smartwatch.",
+            wake_words: vec![
+                "hey pip", "hi pip", "ok pip", "okay pip", "yo pip", "hello pip",
+                "hey pipp", "hey bip", "hey kip", "hey peep", "pip", "pipp",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        },
+        "oona" => CompanionSpec {
+            id: "oona",
+            name: "Oona",
+            voice_override: Some("sage"),
+            persona_line: "You are Oona, a calm, wise, warm snowy-lavender owl companion inside Byrd, running live on the user's smartwatch.",
+            wake_words: vec![
+                "hey oona", "hi oona", "ok oona", "okay oona", "hello oona",
+                "hey una", "oona", "una",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        },
+        _ => CompanionSpec {
+            id: "nori",
+            name: "Nori",
+            voice_override: None,
+            persona_line: "You are Nori, a witty, warm, ultra-helpful AI parrot companion inside Byrd, running live on the user's smartwatch.",
+            wake_words: default_wake_words.to_vec(),
+        },
+    }
+}
+
 /// Result of checking a hands-free transcript against configured wake words.
 #[derive(Debug, PartialEq, Eq)]
 pub enum WakeMatch {
@@ -859,6 +906,27 @@ mod tests {
         );
         assert_eq!(
             extract_wake_command("just random background TV chatter", &words),
+            WakeMatch::Ignored
+        );
+    }
+
+    #[test]
+    fn companion_spec_routes_pip_voice_and_wake_words() {
+        let defaults = vec!["hey nori".to_string(), "nori".to_string()];
+        let pip = companion_spec("pip", &defaults);
+        assert_eq!(pip.id, "pip");
+        assert_eq!(pip.name, "Pip");
+        assert_eq!(pip.voice_override, Some("coral"));
+        assert_eq!(
+            extract_wake_command("Hey Pip, what time is it?", &pip.wake_words),
+            WakeMatch::Command("what time is it?".to_string())
+        );
+        assert_eq!(
+            extract_wake_command("Bye bye Pip!", &pip.wake_words),
+            WakeMatch::Command("Bye bye".to_string())
+        );
+        assert_eq!(
+            extract_wake_command("Hey Nori, tell me a joke", &pip.wake_words),
             WakeMatch::Ignored
         );
     }
