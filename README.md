@@ -79,11 +79,21 @@ cd byrd/server
 cp .env.example .env
 ```
 
-Open `server/.env` — you only need **2 lines**:
+Generate a secret `AUTH_TOKEN` (used to secure your watch & phone `/setup` hub):
+
+```bash
+# macOS / Linux
+openssl rand -hex 24
+
+# Windows (PowerShell)
+-join ((1..24) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) })
+```
+
+Open `server/.env` and set **2 lines** (paste the generated token):
 
 ```env
-OPENAI_API_KEY=sk-...                    # Leave blank for free offline mock mode
-AUTH_TOKEN=replace-with-random-hex       # Generate with: openssl rand -hex 24
+OPENAI_API_KEY=sk-...       # Leave blank for free offline mock mode
+AUTH_TOKEN=<your-token>     # Output from the command above
 ```
 
 Then run the server:
