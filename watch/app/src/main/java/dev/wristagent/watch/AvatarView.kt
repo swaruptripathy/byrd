@@ -279,7 +279,7 @@ class AvatarView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // Muse-style half-body hero crop: crest near top curved glass, eyes centered, chest fills bottom
+        // Full-bleed half-body hero crop: crest near top curved glass, eyes centered, chest fills bottom
         val size = min(w, h) * 1.54f
         val left = w * 0.485f - size * 0.5f
         val top = -size * 0.055f

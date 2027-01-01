@@ -40,7 +40,7 @@ impl RiskLevel {
     }
 }
 
-/// Smart Muse-style risk classifier for MCP tools when server risk is set to "auto".
+/// Smart automatic risk classifier for MCP tools when server risk is set to "auto".
 /// Fail-safe: unrecognized tools default to Medium (requires wrist approval).
 pub fn infer_tool_risk(raw_tool_name: &str) -> RiskLevel {
     let lower = raw_tool_name.to_lowercase();
