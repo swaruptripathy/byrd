@@ -7,11 +7,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -71,6 +73,14 @@ class AvatarView @JvmOverloads constructor(
         }
     }
 
+    enum class AnimationPower {
+        ACTIVE_30FPS,
+        DESK_15FPS,
+        WARM_12FPS,
+        RESTING_BLINK_ONLY,
+        SLEEPING_STOPPED
+    }
+
     private enum class Frame {
         IDLE, BLINK, LISTENING, THINKING, SPEAK_MID, SPEAKING, ALERT
     }
@@ -124,15 +134,17 @@ class AvatarView @JvmOverloads constructor(
     private var previousFrame: Frame = Frame.IDLE
     private var blendProgress: Float = 1f
 
-    // Natural randomized blinking
-    private var framesUntilNextBlink: Int = 80
-    private var blinkFramesLeft: Int = 0
+    // Natural randomized blinking (elapsed-time ms so FPS changes never slow down blinks)
+    private var msUntilNextBlink: Long = 2_700L
+    private var blinkRemainingMs: Long = 0L
 
-    // Organic parrot head-cock while idle
+    // Organic bird head-cock while idle (elapsed-time ms)
     private var headTiltDeg: Float = 0f
     private var targetHeadTiltDeg: Float = 0f
-    private var framesUntilHeadMove: Int = 95
+    private var msUntilHeadMove: Long = 3_200L
 
+    private var animationPower: AnimationPower = AnimationPower.WARM_12FPS
+    private var lastTickMs: Long = 0L
     private var animating: Boolean = false
 
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -145,10 +157,73 @@ class AvatarView @JvmOverloads constructor(
 
     private val tick = object : Runnable {
         override fun run() {
-            if (!animating) return
-            stepAnimation()
+            if (!animating || animationPower == AnimationPower.SLEEPING_STOPPED) return
+
+            val now = SystemClock.uptimeMillis()
+            val dtMs = if (lastTickMs == 0L) 33L else (now - lastTickMs).coerceIn(1L, 250L)
+            lastTickMs = now
+
+            val needsFast = state != VisualState.IDLE && state != VisualState.DISCONNECTED ||
+                happyPulse > 0.05f || blendProgress < 1f
+
+            if (!needsFast && animationPower == AnimationPower.RESTING_BLINK_ONLY) {
+                // Ultra-low-power resting mode: static neutral pose + occasional natural blink only
+                headTiltDeg = 0f
+                targetHeadTiltDeg = 0f
+                if (state == VisualState.IDLE) {
+                    if (blinkRemainingMs > 0L) {
+                        blinkRemainingMs = 0L
+                        invalidate()
+                        postDelayed(this, Random.nextLong(3_200L, 6_400L))
+                    } else {
+                        blinkRemainingMs = 170L
+                        invalidate()
+                        postDelayed(this, 170L)
+                    }
+                }
+                return
+            }
+
+            stepAnimation(dtMs)
             invalidate()
-            postDelayed(this, 33L) // Smooth 30 fps, gentle on Wear 3100 CPU & battery
+
+            val nextDelay = when {
+                needsFast || animationPower == AnimationPower.ACTIVE_30FPS -> 33L
+                animationPower == AnimationPower.DESK_15FPS -> 66L
+                animationPower == AnimationPower.WARM_12FPS -> 83L
+                else -> 83L
+            }
+            postDelayed(this, nextDelay)
+        }
+    }
+
+    fun setAnimationPower(power: AnimationPower) {
+        if (animationPower == power) return
+        animationPower = power
+        removeCallbacks(tick)
+        if (power == AnimationPower.SLEEPING_STOPPED) {
+            blinkRemainingMs = 0L
+            headTiltDeg = 0f
+            targetHeadTiltDeg = 0f
+            invalidate()
+            return
+        }
+        if (animating) {
+            lastTickMs = SystemClock.uptimeMillis()
+            if (power == AnimationPower.RESTING_BLINK_ONLY &&
+                (state == VisualState.IDLE || state == VisualState.DISCONNECTED) &&
+                happyPulse <= 0.05f && blendProgress >= 1f
+            ) {
+                blinkRemainingMs = 0L
+                headTiltDeg = 0f
+                targetHeadTiltDeg = 0f
+                invalidate()
+                if (state == VisualState.IDLE) {
+                    postDelayed(tick, Random.nextLong(2_800L, 5_500L))
+                }
+            } else {
+                post(tick)
+            }
         }
     }
 
@@ -178,6 +253,11 @@ class AvatarView @JvmOverloads constructor(
             currentFrame = nextFrame
             blendProgress = 0f
         }
+        if (animating && animationPower != AnimationPower.SLEEPING_STOPPED) {
+            removeCallbacks(tick)
+            lastTickMs = SystemClock.uptimeMillis()
+            post(tick)
+        }
         invalidate()
     }
 
@@ -187,12 +267,20 @@ class AvatarView @JvmOverloads constructor(
 
     fun triggerHappyPulse() {
         happyPulse = 1f
+        if (animating && animationPower != AnimationPower.SLEEPING_STOPPED) {
+            removeCallbacks(tick)
+            lastTickMs = SystemClock.uptimeMillis()
+            post(tick)
+        }
     }
 
     fun startAnimation() {
         if (animating) return
         animating = true
-        post(tick)
+        lastTickMs = SystemClock.uptimeMillis()
+        if (animationPower != AnimationPower.SLEEPING_STOPPED) {
+            post(tick)
+        }
     }
 
     fun stopAnimation() {
@@ -213,61 +301,66 @@ class AvatarView @JvmOverloads constructor(
         VisualState.APPROVAL -> Frame.ALERT
     }
 
-    private fun stepAnimation() {
+    private fun stepAnimation(dtMs: Long) {
+        // Normalize elapsed time to 30 FPS step equivalents so 30/15/12 FPS move at identical real-world speed
+        val dtSteps = (dtMs / 33.333f).coerceIn(0.1f, 5.0f)
+
         phase += when (state) {
             VisualState.LISTENING -> 0.13f
             VisualState.THINKING, VisualState.WORKING -> 0.11f
             VisualState.SPEAKING -> 0.19f
             VisualState.APPROVAL -> 0.16f
             else -> 0.065f
-        }
+        } * dtSteps
 
-        // Fast attack / smooth decay voice metering for natural beak lip-sync
-        val lerp = if (targetVoiceLevel > voiceLevel) 0.52f else 0.24f
+        // Time-invariant attack / decay voice metering for natural beak lip-sync
+        val baseLerp = if (targetVoiceLevel > voiceLevel) 0.52f else 0.24f
+        val lerp = 1f - (1f - baseLerp).pow(dtSteps)
         voiceLevel += (targetVoiceLevel - voiceLevel) * lerp
         if (state == VisualState.SPEAKING) {
-            targetVoiceLevel *= 0.84f
+            targetVoiceLevel *= 0.84f.pow(dtSteps)
         }
 
         if (happyPulse > 0f) {
-            happyPulse = (happyPulse - 0.025f).coerceAtLeast(0f)
+            happyPulse = (happyPulse - 0.025f * dtSteps).coerceAtLeast(0f)
         }
 
         if (blendProgress < 1f) {
-            blendProgress = (blendProgress + 0.25f).coerceAtMost(1f)
+            blendProgress = (blendProgress + 0.25f * dtSteps).coerceAtMost(1f)
         }
 
-        // Randomized natural blinking while IDLE
+        // Randomized natural blinking while IDLE (elapsed-time ms)
         if (state == VisualState.IDLE && happyPulse <= 0.05f) {
-            if (blinkFramesLeft > 0) {
-                blinkFramesLeft--
+            if (blinkRemainingMs > 0L) {
+                blinkRemainingMs = (blinkRemainingMs - dtMs).coerceAtLeast(0L)
             } else {
-                framesUntilNextBlink--
-                if (framesUntilNextBlink <= 0) {
-                    blinkFramesLeft = 5
-                    framesUntilNextBlink = if (Random.nextFloat() < 0.22f) 12 else Random.nextInt(75, 185)
+                msUntilNextBlink -= dtMs
+                if (msUntilNextBlink <= 0L) {
+                    blinkRemainingMs = 165L
+                    msUntilNextBlink = if (Random.nextFloat() < 0.22f) 400L else Random.nextLong(2_500L, 6_200L)
                 }
             }
         } else {
-            blinkFramesLeft = 0
+            blinkRemainingMs = 0L
         }
 
-        // Curious periodic parrot head-cock while IDLE
+        // Curious periodic bird head-cock while IDLE (elapsed-time ms)
         if (state == VisualState.IDLE) {
-            framesUntilHeadMove--
-            if (framesUntilHeadMove <= 0) {
+            msUntilHeadMove -= dtMs
+            if (msUntilHeadMove <= 0L) {
                 targetHeadTiltDeg = when {
                     abs(targetHeadTiltDeg) > 1.5f -> 0f // Return upright after holding a curious tilt
                     Random.nextFloat() < 0.72f -> (if (Random.nextBoolean()) 1f else -1f) * (4.5f + Random.nextFloat() * 3.5f)
                     else -> 0f
                 }
-                framesUntilHeadMove = Random.nextInt(55, 145)
+                msUntilHeadMove = Random.nextLong(1_850L, 4_850L)
             }
         } else if (state == VisualState.SPEAKING) {
             // Lively conversational head micro-nods while speaking
             targetHeadTiltDeg = sin((phase * 0.9).toDouble()).toFloat() * (2.2f + voiceLevel * 3.5f)
         }
-        headTiltDeg += (targetHeadTiltDeg - headTiltDeg) * 0.10f
+        val headAlpha = 1f - 0.90f.pow(dtSteps)
+        headTiltDeg += (targetHeadTiltDeg - headTiltDeg) * headAlpha
     }
 
     /**
@@ -360,7 +453,7 @@ class AvatarView @JvmOverloads constructor(
                 basePaint.alpha = masterAlpha
                 drawMeshFrame(canvas, Frame.BLINK, basePaint)
             }
-            blinkFramesLeft > 0 && state == VisualState.IDLE -> {
+            blinkRemainingMs > 0L && state == VisualState.IDLE -> {
                 basePaint.alpha = masterAlpha
                 drawMeshFrame(canvas, Frame.BLINK, basePaint)
             }

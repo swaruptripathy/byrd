@@ -3,13 +3,17 @@ package dev.wristagent.watch
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.GestureDetector
@@ -34,6 +38,7 @@ class MainActivity : Activity(), AgentClient.Listener {
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_HANDS_FREE = "hands_free_enabled"
         private const val KEY_COMPANION = "active_companion"
+        private const val KEY_POWER_MODE = "power_mode"
         private const val DEFAULT_URL = "ws://192.168.0.100:8787/ws"
         private const val REQ_AUDIO_PERMISSION = 1001
         private const val APPROVAL_FALLBACK_TIMEOUT_MS = 65_000L
@@ -42,6 +47,39 @@ class MainActivity : Activity(), AgentClient.Listener {
         private const val FOLLOWUP_VISUAL_MS = 14_000L
         private const val SWIPE_THRESHOLD_PX = 70f
         private const val SWIPE_VELOCITY_THRESHOLD = 120f
+
+        // Adaptive power state thresholds
+        private const val AUTO_RESTING_MS = 20_000L
+        private const val AUTO_SLEEP_MS = 60_000L
+        private const val SAVER_RESTING_MS = 12_000L
+        private const val SAVER_SLEEP_MS = 25_000L
+        private const val DESK_DIM_MS = 30_000L
+        private const val LOW_BATTERY_PCT = 15
+        private const val POWER_TICK_MS = 2_000L
+    }
+
+    private enum class PowerMode(
+        val id: String,
+        val badge: String,
+        val summary: String,
+        val color: Int
+    ) {
+        AUTO("auto", "AUTO", "Desk on charger · Sleep 60s", Color.rgb(56, 189, 248)),
+        ALWAYS_READY("always_ready", "READY", "Voice wake on · Dim idle", Color.rgb(52, 211, 153)),
+        BATTERY_SAVER("battery_saver", "SAVER", "Tap to talk · Sleep 25s", Color.rgb(251, 191, 36));
+
+        companion object {
+            fun fromId(id: String?): PowerMode =
+                values().firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
+        }
+    }
+
+    private enum class PowerState {
+        ACTIVE,
+        WARM_IDLE,
+        RESTING,
+        SLEEPING,
+        DESK_CHARGING
     }
 
     private lateinit var avatarView: AvatarView
@@ -53,6 +91,9 @@ class MainActivity : Activity(), AgentClient.Listener {
     private lateinit var settingsStatusBadge: TextView
     private lateinit var handsFreeRow: LinearLayout
     private lateinit var settingsHandsFreeSwitch: Switch
+    private lateinit var powerModeRow: LinearLayout
+    private lateinit var settingsPowerSummary: TextView
+    private lateinit var settingsPowerBadge: TextView
     private lateinit var integrationsContainer: LinearLayout
     private lateinit var openQrButton: Button
     private lateinit var settingsUrlInput: EditText
@@ -83,8 +124,43 @@ class MainActivity : Activity(), AgentClient.Listener {
     @Volatile private var isFollowupActive = false
     @Volatile private var isSettingsOpen = false
     @Volatile private var currentTurnId: String? = null
+    @Volatile private var currentVisualState: VisualState = VisualState.DISCONNECTED
+    @Volatile private var isPowerSleeping = false
+    @Volatile private var pendingTalkAfterWake = false
+    private var isCharging = false
+    private var batteryPercent = 100
+    private var batteryReceiverRegistered = false
+    private var currentPowerState = PowerState.ACTIVE
+    private var lastRealActivityMs = 0L
+    private var pendingPowerMode: PowerMode = PowerMode.AUTO
     private var pendingApprovalId: String? = null
     private var cachedIntegrations: List<IntegrationStatus> = emptyList()
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            isCharging = plugged != 0
+            if (level >= 0 && scale > 0) {
+                batteryPercent = (level * 100) / scale
+            }
+            if (isSettingsOpen) {
+                updatePowerModeUi(pendingPowerMode)
+            }
+            evaluatePowerState()
+        }
+    }
+
+    private val powerTickRunnable = object : Runnable {
+        override fun run() {
+            evaluatePowerState()
+            if (!isPowerSleeping) {
+                mainHandler.postDelayed(this, POWER_TICK_MS)
+            }
+        }
+    }
 
     private val approvalTimeoutRunnable = Runnable {
         if (pendingApprovalId != null) {
@@ -97,10 +173,10 @@ class MainActivity : Activity(), AgentClient.Listener {
     }
 
     private val resumeHandsFreeRunnable = Runnable {
-        if (isConnected && !isManualListening && !isSettingsOpen && pendingApprovalId == null) {
+        if (isConnected && !isManualListening && !isSettingsOpen && pendingApprovalId == null && shouldRunHandsFreeMic()) {
             audioEngine.setHandsFreePaused(false)
             if (isFollowupActive) {
-                avatarView.setState(VisualState.LISTENING)
+                setCompanionVisualState(VisualState.LISTENING)
             }
         }
     }
@@ -108,7 +184,8 @@ class MainActivity : Activity(), AgentClient.Listener {
     private val endFollowupRunnable = Runnable {
         isFollowupActive = false
         if (isConnected && !isManualListening && pendingApprovalId == null) {
-            avatarView.setState(VisualState.IDLE)
+            setCompanionVisualState(VisualState.IDLE)
+            evaluatePowerState()
         }
     }
 
@@ -126,6 +203,9 @@ class MainActivity : Activity(), AgentClient.Listener {
         settingsStatusBadge = findViewById(R.id.settingsStatusBadge)
         handsFreeRow = findViewById(R.id.handsFreeRow)
         settingsHandsFreeSwitch = findViewById(R.id.settingsHandsFreeSwitch)
+        powerModeRow = findViewById(R.id.powerModeRow)
+        settingsPowerSummary = findViewById(R.id.settingsPowerSummary)
+        settingsPowerBadge = findViewById(R.id.settingsPowerBadge)
         integrationsContainer = findViewById(R.id.integrationsContainer)
         openQrButton = findViewById(R.id.openQrButton)
         settingsUrlInput = findViewById(R.id.settingsUrlInput)
@@ -198,6 +278,12 @@ class MainActivity : Activity(), AgentClient.Listener {
         handsFreeRow.setOnClickListener {
             settingsHandsFreeSwitch.isChecked = !settingsHandsFreeSwitch.isChecked
         }
+        powerModeRow.setOnClickListener {
+            val all = PowerMode.values()
+            pendingPowerMode = all[(pendingPowerMode.ordinal + 1) % all.size]
+            updatePowerModeUi(pendingPowerMode)
+            vibrateShort()
+        }
         openQrButton.setOnClickListener { requestPhoneSetupQr() }
         qrCloseButton.setOnClickListener {
             qrOverlay.visibility = View.GONE
@@ -216,6 +302,7 @@ class MainActivity : Activity(), AgentClient.Listener {
         super.onNewIntent(intent)
         if (intent != null) {
             handleConfigIntent(intent)
+            markRealActivity()
             connectToServer()
         }
     }
@@ -236,15 +323,34 @@ class MainActivity : Activity(), AgentClient.Listener {
 
     override fun onStart() {
         super.onStart()
+        isPowerSleeping = false
+        pendingTalkAfterWake = false
+        lastRealActivityMs = SystemClock.uptimeMillis()
+        if (!batteryReceiverRegistered) {
+            val sticky = registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryReceiverRegistered = true
+            batteryReceiver.onReceive(this, sticky)
+        }
         avatarView.startAnimation()
+        evaluatePowerState()
+        mainHandler.removeCallbacks(powerTickRunnable)
+        mainHandler.postDelayed(powerTickRunnable, POWER_TICK_MS)
         connectToServer()
     }
 
     override fun onStop() {
+        mainHandler.removeCallbacks(powerTickRunnable)
         mainHandler.removeCallbacks(approvalTimeoutRunnable)
         mainHandler.removeCallbacks(hideToastRunnable)
         mainHandler.removeCallbacks(resumeHandsFreeRunnable)
         mainHandler.removeCallbacks(endFollowupRunnable)
+        if (batteryReceiverRegistered) {
+            try {
+                unregisterReceiver(batteryReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            batteryReceiverRegistered = false
+        }
         isFollowupActive = false
         stopManualListening(sendEnd = false)
         audioEngine.stopHandsFreeMonitor()
@@ -261,12 +367,15 @@ class MainActivity : Activity(), AgentClient.Listener {
 
     private fun openSettingsSheet() {
         isSettingsOpen = true
-        audioEngine.setHandsFreePaused(true)
+        markRealActivity()
+        audioEngine.stopHandsFreeMonitor()
         stopManualListening(sendEnd = false)
 
         settingsUrlInput.setText(savedServerUrl())
         settingsTokenInput.setText(savedAuthToken())
         settingsHandsFreeSwitch.isChecked = isHandsFreeEnabled()
+        pendingPowerMode = savedPowerMode()
+        updatePowerModeUi(pendingPowerMode)
         updateSettingsBadge()
         renderIntegrationsList()
         if (isConnected) {
@@ -323,22 +432,27 @@ class MainActivity : Activity(), AgentClient.Listener {
                     if (url.isNotEmpty()) putString(KEY_SERVER_URL, url)
                     putString(KEY_AUTH_TOKEN, token)
                     putBoolean(KEY_HANDS_FREE, hf)
+                    putString(KEY_POWER_MODE, pendingPowerMode.id)
                 }
                 .apply()
 
             vibrateShort()
-            if (!hf) audioEngine.stopHandsFreeMonitor()
+            markRealActivity()
+            if (!shouldRunHandsFreeMic()) audioEngine.stopHandsFreeMonitor()
 
             if ((url.isNotEmpty() && url != oldUrl) || token != oldToken || !isConnected) {
                 connectToServer()
-            } else if (hf) {
+            } else if (shouldRunHandsFreeMic()) {
                 maybeStartHandsFree()
                 audioEngine.setHandsFreePaused(false)
             }
-            showBriefPill("Saved")
-        } else if (isConnected && isHandsFreeEnabled()) {
-            maybeStartHandsFree()
-            audioEngine.setHandsFreePaused(false)
+            showBriefPill("Saved · ${pendingPowerMode.badge}")
+        } else {
+            markRealActivity()
+            if (isConnected && shouldRunHandsFreeMic()) {
+                maybeStartHandsFree()
+                audioEngine.setHandsFreePaused(false)
+            }
         }
     }
 
@@ -413,9 +527,187 @@ class MainActivity : Activity(), AgentClient.Listener {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_HANDS_FREE, true)
 
+    private fun savedPowerMode(): PowerMode {
+        val id = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_POWER_MODE, PowerMode.AUTO.id)
+        return PowerMode.fromId(id)
+    }
+
+    private fun effectivePowerMode(): PowerMode {
+        val saved = savedPowerMode()
+        return if (saved == PowerMode.AUTO && !isCharging && batteryPercent in 1..LOW_BATTERY_PCT) {
+            PowerMode.BATTERY_SAVER
+        } else {
+            saved
+        }
+    }
+
+    private fun shouldRunHandsFreeMic(): Boolean =
+        isHandsFreeEnabled() && effectivePowerMode() != PowerMode.BATTERY_SAVER && !isPowerSleeping
+
+    private fun updatePowerModeUi(mode: PowerMode) {
+        settingsPowerBadge.text = mode.badge
+        settingsPowerBadge.setTextColor(mode.color)
+        val statusSuffix = when {
+            isCharging -> " · Charging ($batteryPercent%)"
+            batteryPercent in 1..LOW_BATTERY_PCT && mode == PowerMode.AUTO -> " · Low batt ($batteryPercent%)"
+            else -> ""
+        }
+        settingsPowerSummary.text = "${mode.summary}$statusSuffix"
+    }
+
+    private fun setCompanionVisualState(vs: VisualState) {
+        currentVisualState = vs
+        avatarView.setState(vs)
+    }
+
+    private fun setScreenBrightness(level: Float) {
+        val lp = window.attributes
+        if (lp.screenBrightness != level) {
+            lp.screenBrightness = level
+            window.attributes = lp
+        }
+    }
+
+    private fun setKeepScreenOn(keepOn: Boolean) {
+        if (keepOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    /**
+     * Records a genuine user/companion interaction (tap, swipe, confirmed wake word, speech, approval).
+     * Never called on ignored room noise so background TV/chatter cannot keep the watch awake.
+     */
+    private fun markRealActivity() {
+        lastRealActivityMs = SystemClock.uptimeMillis()
+        if (isPowerSleeping) {
+            isPowerSleeping = false
+            avatarView.startAnimation()
+            mainHandler.removeCallbacks(powerTickRunnable)
+            mainHandler.postDelayed(powerTickRunnable, POWER_TICK_MS)
+        }
+        evaluatePowerState()
+    }
+
+    private fun enterPowerSleep() {
+        if (isPowerSleeping) return
+        isPowerSleeping = true
+        currentPowerState = PowerState.SLEEPING
+        isFollowupActive = false
+        mainHandler.removeCallbacks(powerTickRunnable)
+        mainHandler.removeCallbacks(resumeHandsFreeRunnable)
+        mainHandler.removeCallbacks(endFollowupRunnable)
+
+        // Explicitly release every power-hungry resource instead of waiting for Android screen timeout
+        stopManualListening(sendEnd = false)
+        audioEngine.stopHandsFreeMonitor()
+        audioEngine.stopPlayback()
+        avatarView.setAnimationPower(AvatarView.AnimationPower.SLEEPING_STOPPED)
+        setScreenBrightness(0.08f)
+        setKeepScreenOn(false)
+        offlineDot.visibility = View.GONE
+        client.disconnect()
+    }
+
+    private fun evaluatePowerState() {
+        val now = SystemClock.uptimeMillis()
+        val idleMs = (now - lastRealActivityMs).coerceAtLeast(0L)
+        val saved = savedPowerMode()
+        val effective = effectivePowerMode()
+
+        val isConversationActive = isManualListening ||
+            isFollowupActive ||
+            isSettingsOpen ||
+            qrOverlay.visibility == View.VISIBLE ||
+            pendingApprovalId != null ||
+            (currentVisualState != VisualState.IDLE && currentVisualState != VisualState.DISCONNECTED)
+
+        if (isConversationActive) {
+            currentPowerState = PowerState.ACTIVE
+            setKeepScreenOn(true)
+            setScreenBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+            avatarView.setAnimationPower(AvatarView.AnimationPower.ACTIVE_30FPS)
+            return
+        }
+
+        if (isCharging && saved == PowerMode.AUTO) {
+            if (isPowerSleeping) {
+                isPowerSleeping = false
+                lastRealActivityMs = now
+                avatarView.startAnimation()
+                mainHandler.removeCallbacks(powerTickRunnable)
+                mainHandler.postDelayed(powerTickRunnable, POWER_TICK_MS)
+                if (!isConnected) connectToServer()
+            }
+            currentPowerState = PowerState.DESK_CHARGING
+            setKeepScreenOn(true)
+            setScreenBrightness(
+                if (idleMs >= DESK_DIM_MS) 0.28f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            )
+            avatarView.setAnimationPower(AvatarView.AnimationPower.DESK_15FPS)
+            if (isConnected && shouldRunHandsFreeMic()) maybeStartHandsFree()
+            return
+        }
+
+        if (effective == PowerMode.BATTERY_SAVER) {
+            audioEngine.stopHandsFreeMonitor()
+            if (idleMs >= SAVER_SLEEP_MS) {
+                enterPowerSleep()
+            } else if (idleMs >= SAVER_RESTING_MS) {
+                currentPowerState = PowerState.RESTING
+                setKeepScreenOn(true)
+                setScreenBrightness(0.12f)
+                avatarView.setAnimationPower(AvatarView.AnimationPower.RESTING_BLINK_ONLY)
+            } else {
+                currentPowerState = PowerState.WARM_IDLE
+                setKeepScreenOn(true)
+                setScreenBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+                avatarView.setAnimationPower(AvatarView.AnimationPower.RESTING_BLINK_ONLY)
+            }
+            return
+        }
+
+        if (effective == PowerMode.ALWAYS_READY) {
+            if (idleMs >= AUTO_RESTING_MS) {
+                currentPowerState = PowerState.RESTING
+                setKeepScreenOn(true)
+                setScreenBrightness(0.12f)
+                avatarView.setAnimationPower(AvatarView.AnimationPower.RESTING_BLINK_ONLY)
+            } else {
+                currentPowerState = PowerState.WARM_IDLE
+                setKeepScreenOn(true)
+                setScreenBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+                avatarView.setAnimationPower(AvatarView.AnimationPower.WARM_12FPS)
+            }
+            if (isConnected && shouldRunHandsFreeMic()) maybeStartHandsFree()
+            return
+        }
+
+        // AUTO mode on battery (> 15%): Warm Idle (0-20s) -> Resting/Dim (20-60s) -> Sleeping (60s+)
+        when {
+            idleMs >= AUTO_SLEEP_MS -> enterPowerSleep()
+            idleMs >= AUTO_RESTING_MS -> {
+                currentPowerState = PowerState.RESTING
+                setKeepScreenOn(true)
+                setScreenBrightness(0.12f)
+                avatarView.setAnimationPower(AvatarView.AnimationPower.RESTING_BLINK_ONLY)
+            }
+            else -> {
+                currentPowerState = PowerState.WARM_IDLE
+                setKeepScreenOn(true)
+                setScreenBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+                avatarView.setAnimationPower(AvatarView.AnimationPower.WARM_12FPS)
+            }
+        }
+    }
+
     private fun connectToServer() {
+        isPowerSleeping = false
         offlineDot.visibility = View.VISIBLE
-        avatarView.setState(VisualState.DISCONNECTED)
+        setCompanionVisualState(VisualState.DISCONNECTED)
         client.connect(savedServerUrl(), savedAuthToken())
     }
 
@@ -428,7 +720,7 @@ class MainActivity : Activity(), AgentClient.Listener {
     }
 
     private fun maybeStartHandsFree() {
-        if (!isHandsFreeEnabled() || !isConnected || isManualListening || isSettingsOpen) return
+        if (!shouldRunHandsFreeMic() || !isConnected || isManualListening || isSettingsOpen) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
 
         audioEngine.startHandsFreeMonitor(
@@ -441,7 +733,10 @@ class MainActivity : Activity(), AgentClient.Listener {
                     val sent = client.sendText(Protocol.audioStart(tid, handsFree = true))
                     if (sent && isFollowupActive) {
                         mainHandler.removeCallbacks(endFollowupRunnable)
-                        mainHandler.post { avatarView.setState(VisualState.LISTENING) }
+                        mainHandler.post {
+                            setCompanionVisualState(VisualState.LISTENING)
+                            markRealActivity()
+                        }
                     }
                     sent
                 }
@@ -467,9 +762,14 @@ class MainActivity : Activity(), AgentClient.Listener {
 
     private fun onAvatarTapped() {
         if (isSettingsOpen) return
+        val wasSleeping = isPowerSleeping
+        markRealActivity()
         if (!isConnected) {
+            if (wasSleeping && effectivePowerMode() == PowerMode.BATTERY_SAVER) {
+                pendingTalkAfterWake = true
+            }
             connectToServer()
-            showBriefPill("Connecting...")
+            showBriefPill(if (wasSleeping) "Waking..." else "Connecting...")
             return
         }
         if (!ensureMicPermission()) return
@@ -483,6 +783,7 @@ class MainActivity : Activity(), AgentClient.Listener {
 
     private fun cancelActiveTurn() {
         if (isSettingsOpen) return
+        markRealActivity()
         mainHandler.removeCallbacks(resumeHandsFreeRunnable)
         mainHandler.removeCallbacks(endFollowupRunnable)
         isFollowupActive = false
@@ -495,8 +796,9 @@ class MainActivity : Activity(), AgentClient.Listener {
             audioEngine.setHandsFreePaused(false)
         }
         vibrateShort()
-        avatarView.setState(if (isConnected) VisualState.IDLE else VisualState.DISCONNECTED)
+        setCompanionVisualState(if (isConnected) VisualState.IDLE else VisualState.DISCONNECTED)
         showBriefPill("Cancelled")
+        evaluatePowerState()
     }
 
     private fun startManualListening() {
@@ -527,9 +829,10 @@ class MainActivity : Activity(), AgentClient.Listener {
             onError = { err ->
                 mainHandler.post {
                     isManualListening = false
-                    avatarView.setState(VisualState.IDLE)
+                    setCompanionVisualState(VisualState.IDLE)
                     showBriefPill(err)
                     maybeStartHandsFree()
+                    evaluatePowerState()
                 }
             }
         )
@@ -538,7 +841,8 @@ class MainActivity : Activity(), AgentClient.Listener {
             isManualListening = true
             vibrateShort()
             audioEngine.playWakeChime()
-            avatarView.setState(VisualState.LISTENING)
+            setCompanionVisualState(VisualState.LISTENING)
+            markRealActivity()
         }
     }
 
@@ -550,7 +854,8 @@ class MainActivity : Activity(), AgentClient.Listener {
         val turnId = currentTurnId
         if (sendEnd && turnId != null) {
             client.sendText(Protocol.audioEnd(turnId, handsFree = false))
-            avatarView.setState(VisualState.THINKING)
+            setCompanionVisualState(VisualState.THINKING)
+            markRealActivity()
         }
     }
 
@@ -561,19 +866,21 @@ class MainActivity : Activity(), AgentClient.Listener {
         approvalOverlay.visibility = View.GONE
         client.sendText(Protocol.approvalDecision(id, approved))
         vibrateShort()
-        avatarView.setState(VisualState.WORKING)
+        setCompanionVisualState(VisualState.WORKING)
+        markRealActivity()
     }
 
     private fun dismissApproval(reason: String) {
         pendingApprovalId = null
         mainHandler.removeCallbacks(approvalTimeoutRunnable)
         approvalOverlay.visibility = View.GONE
-        avatarView.setState(if (isConnected) VisualState.IDLE else VisualState.DISCONNECTED)
+        setCompanionVisualState(if (isConnected) VisualState.IDLE else VisualState.DISCONNECTED)
         showBriefPill(reason)
-        if (isConnected && !isSettingsOpen) {
+        if (isConnected && !isSettingsOpen && shouldRunHandsFreeMic()) {
             maybeStartHandsFree()
             audioEngine.setHandsFreePaused(false)
         }
+        evaluatePowerState()
     }
 
     @Suppress("DEPRECATION")
@@ -608,6 +915,7 @@ class MainActivity : Activity(), AgentClient.Listener {
             .apply()
 
         vibrateShort()
+        markRealActivity()
         avatarView.setCompanion(next)
         showBriefPill("${next.displayName} · Say \"${next.wakeLabel}\"")
 
@@ -624,16 +932,25 @@ class MainActivity : Activity(), AgentClient.Listener {
             val currentToast = toastPill.text?.toString().orEmpty()
             if (currentToast.startsWith("Offline") ||
                 currentToast.startsWith("Connect") ||
-                currentToast.startsWith("Reconnect")
+                currentToast.startsWith("Reconnect") ||
+                currentToast.startsWith("Waking")
             ) {
                 toastPill.visibility = View.GONE
             }
             if (isSettingsOpen) updateSettingsBadge()
             client.sendText(Protocol.setCompanion(savedCompanion().id))
             client.sendText(Protocol.getIntegrations())
-            avatarView.setState(VisualState.IDLE)
+            setCompanionVisualState(VisualState.IDLE)
             avatarView.triggerHappyPulse()
-            if (!isSettingsOpen) {
+            markRealActivity()
+            if (pendingTalkAfterWake) {
+                pendingTalkAfterWake = false
+                if (!isSettingsOpen && ensureMicPermission()) {
+                    startManualListening()
+                    return@post
+                }
+            }
+            if (!isSettingsOpen && shouldRunHandsFreeMic()) {
                 maybeStartHandsFree()
                 audioEngine.setHandsFreePaused(false)
             }
@@ -644,9 +961,9 @@ class MainActivity : Activity(), AgentClient.Listener {
         mainHandler.post {
             isConnected = false
             isFollowupActive = false
+            pendingTalkAfterWake = false
             mainHandler.removeCallbacks(resumeHandsFreeRunnable)
             mainHandler.removeCallbacks(endFollowupRunnable)
-            offlineDot.visibility = View.VISIBLE
             if (isSettingsOpen) updateSettingsBadge()
             stopManualListening(sendEnd = false)
             audioEngine.stopHandsFreeMonitor()
@@ -655,7 +972,14 @@ class MainActivity : Activity(), AgentClient.Listener {
             if (pendingApprovalId != null) {
                 dismissApproval("Disconnected")
             }
-            avatarView.setState(VisualState.DISCONNECTED)
+            if (isPowerSleeping) {
+                // Intentional power-saving sleep: stay calm & quiet without flashing an offline alert
+                offlineDot.visibility = View.GONE
+                setCompanionVisualState(VisualState.IDLE)
+                return@post
+            }
+            offlineDot.visibility = View.VISIBLE
+            setCompanionVisualState(VisualState.DISCONNECTED)
             showBriefPill("Offline · Swipe down for settings")
         }
     }
@@ -665,15 +989,17 @@ class MainActivity : Activity(), AgentClient.Listener {
             if (!isManualListening && pendingApprovalId == null) {
                 if (state == VisualState.IDLE) {
                     if (!isFollowupActive) {
-                        avatarView.setState(VisualState.IDLE)
+                        setCompanionVisualState(VisualState.IDLE)
                     }
-                    if (!isSettingsOpen) {
+                    if (!isSettingsOpen && shouldRunHandsFreeMic()) {
                         maybeStartHandsFree()
                         mainHandler.removeCallbacks(resumeHandsFreeRunnable)
                         mainHandler.postDelayed(resumeHandsFreeRunnable, ECHO_COOLDOWN_MS)
                     }
+                    evaluatePowerState()
                 } else {
-                    avatarView.setState(state)
+                    setCompanionVisualState(state)
+                    markRealActivity()
                     if (state == VisualState.THINKING || state == VisualState.WORKING || state == VisualState.SPEAKING) {
                         audioEngine.setHandsFreePaused(true)
                     }
@@ -686,7 +1012,8 @@ class MainActivity : Activity(), AgentClient.Listener {
         mainHandler.post {
             vibrateShort()
             audioEngine.playWakeChime()
-            avatarView.setState(VisualState.LISTENING)
+            setCompanionVisualState(VisualState.LISTENING)
+            markRealActivity()
         }
     }
 
@@ -731,6 +1058,7 @@ class MainActivity : Activity(), AgentClient.Listener {
     override fun onTtsStart(sampleRate: Int) {
         audioEngine.setHandsFreePaused(true)
         mainHandler.removeCallbacks(resumeHandsFreeRunnable)
+        mainHandler.post { markRealActivity() }
         if (!audioEngine.startPlayback(sampleRate)) {
             mainHandler.post { showBriefPill("Speaker busy") }
         }
@@ -744,16 +1072,17 @@ class MainActivity : Activity(), AgentClient.Listener {
     override fun onTtsEnd(expectFollowup: Boolean) {
         mainHandler.post {
             avatarView.setVoiceLevel(0f)
-            if (expectFollowup && isHandsFreeEnabled()) {
+            if (expectFollowup && shouldRunHandsFreeMic()) {
                 isFollowupActive = true
                 mainHandler.removeCallbacks(endFollowupRunnable)
                 mainHandler.postDelayed(endFollowupRunnable, FOLLOWUP_VISUAL_MS)
             } else {
                 isFollowupActive = false
                 mainHandler.removeCallbacks(endFollowupRunnable)
-                avatarView.setState(VisualState.IDLE)
+                setCompanionVisualState(VisualState.IDLE)
             }
-            if (!isSettingsOpen) {
+            markRealActivity()
+            if (!isSettingsOpen && shouldRunHandsFreeMic()) {
                 maybeStartHandsFree()
                 mainHandler.removeCallbacks(resumeHandsFreeRunnable)
                 mainHandler.postDelayed(resumeHandsFreeRunnable, ECHO_COOLDOWN_MS)
@@ -779,7 +1108,8 @@ class MainActivity : Activity(), AgentClient.Listener {
             approvalSummary.text = prompt.summary
             approvalRiskBadge.text = "APPROVAL · ${prompt.risk.uppercase()}"
             approvalOverlay.visibility = View.VISIBLE
-            avatarView.setState(VisualState.APPROVAL)
+            setCompanionVisualState(VisualState.APPROVAL)
+            markRealActivity()
             vibrateAlert()
             mainHandler.removeCallbacks(approvalTimeoutRunnable)
             mainHandler.postDelayed(approvalTimeoutRunnable, APPROVAL_FALLBACK_TIMEOUT_MS)
