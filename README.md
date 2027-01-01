@@ -1,6 +1,6 @@
 # Byrd
 
-An open-source, self-hosted AI wrist companion designed to give **any Android or Wear OS smartwatch (API 28+)** — including older 1 GB RAM watches like the OPPO Watch (`OW19W8`) — a second life as an always-ready personal AI agent.
+An open-source, self-hosted AI companion built for **any Android or Wear OS smartwatch (API 28+)** — worn on you or sitting on your desk — giving even older 1 GB RAM watches like the OPPO Watch (`OW19W8`) a second life as an always-ready personal AI agent.
 
 Meet **Nori**, Byrd's flagship animated companion (with **Pip** and **Oona** planned next).
 
@@ -16,7 +16,7 @@ Meet **Nori**, Byrd's flagship animated companion (with **Pip** and **Oona** pla
   - Token-budgeted **Core Identity** (~250 tokens), **Recent & Working Context** (~200 tokens), and **BM25 FTS5 Recall** (~300 tokens) across 5 memory types (`identity`, `preference`, `relationship`, `episodic`, `working`) with expiration, versioning, and live forget scrubbing.
 - **Muse-Style Phone Hub (`/setup`) + Watch QR Handoff:**
   - Scan a QR code right on your watch to manage **Instant Built-ins** (Weather, Web Search, Voice Notes), **1-Tap Host Mac Apps** (Calendar, Reminders, Mail, Apple Notes), **Cloud MCP Connectors** (Streamable HTTP/SSE — Zapier, Notion, Linear, Composio), **Local stdio MCPs**, and your **Companion Memory** from your phone.
-- **Human-in-the-Loop Wrist Safety:**
+- **Human-in-the-Loop Watch Safety:**
   - Read actions run silently; sensitive actions (sending email, creating calendar events, deleting memories, or write/send MCP tools) vibrate your watch with a **1-tap Approve / Deny** card.
 
 ## Repository Layout
